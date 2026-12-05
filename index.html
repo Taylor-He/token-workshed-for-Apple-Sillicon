@@ -32,18 +32,18 @@
 }
 @media(prefers-reduced-motion:reduce){.motion-ui{display:none!important}}
 
-:is(.button,button,.nav nav a,.actions a){
+:is(.button,button,.actions a){
   background:#000;color:#fff;border:1px solid #000;border-radius:999px;
   font-weight:680;text-decoration:none;box-shadow:none;
 }
-.nav nav a:not(.button){color:#fff;padding:.33rem .68rem}
+.nav nav a{padding:.26rem 0}
 .actions a{padding:.62rem 1.12rem}
 summary{display:list-item;list-style-position:inside;box-sizing:border-box;width:100%;padding:.32rem 0;background:none;border:0;border-radius:0;color:var(--ink);box-shadow:none}summary:hover{text-decoration:underline;text-underline-offset:.2em}
-:is(.button,button,.nav nav a,.actions a):is(:hover,:active,:focus-visible){
+:is(.button,button,.actions a):is(:hover,:active,:focus-visible){
   background:#000;color:#fff;text-decoration:underline;text-underline-offset:.2em;
 }
-:is(.button,button,.nav nav a,.actions a):focus-visible{outline:2px solid #000;outline-offset:3px}
-@media(max-width:490px){.nav nav{gap:5px 6px}.nav nav a:not(.button){padding:.28rem .46rem}.nav nav .button{padding:.28rem .52rem}}
+:is(.button,button,.actions a):focus-visible{outline:2px solid #000;outline-offset:3px}
+@media(max-width:490px){.nav nav{gap:5px 12px}}
 
 @keyframes scroll-copy-in{
  from{opacity:.24;transform:translateY(44px)}
