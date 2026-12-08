@@ -77,7 +77,7 @@ def ensure_driver(app_data_dir: Path, *, cancel_event=None) -> Path:
         archive = Path(temporary) / "driver.tar.gz"
         request = urllib.request.Request(
             CUA_DRIVER_URL,
-            headers={"User-Agent": "Token-Workshed-NextCore"},
+            headers={"User-Agent": "Token-Workshed-0.3.0"},
         )
         try:
             with urllib.request.urlopen(request, timeout=8) as response, archive.open("wb") as out:

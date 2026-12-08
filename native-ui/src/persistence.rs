@@ -117,7 +117,7 @@ pub struct NativeStateStore {
 
 impl NativeStateStore {
     pub fn new() -> Self {
-        let path = ProjectDirs::from("com", "TaylorHe", "token-workshed-nextcore")
+        let path = ProjectDirs::from("com", "TaylorHe", "token-workshed-0.3.0")
             .map(|dirs| dirs.config_dir().join("native_ui_state.json"));
         Self { path }
     }
@@ -185,8 +185,10 @@ impl NativeStateStore {
         encoded: &str,
         label: &str,
     ) -> Result<StoredAttachment, String> {
-        let directories = ProjectDirs::from("com", "TaylorHe", "token-workshed-nextcore")
-            .ok_or_else(|| "Could not resolve the NextCore data directory.".to_string())?;
+        let directories =
+            ProjectDirs::from("com", "TaylorHe", "token-workshed-0.3.0").ok_or_else(|| {
+                "Could not resolve the Token Workshed 0.3.0 data directory.".to_string()
+            })?;
         let directory = directories.data_local_dir().join("agent").join("captures");
         save_capture_image_in(&directory, mime_type, encoded, label)
     }
@@ -331,13 +333,13 @@ mod tests {
             &directory,
             "image/png",
             PNG_BASE64,
-            " Screen capture · NextCore ",
+            " Screen capture · Workshed-Agent ",
         )
         .expect("save screenshot attachment");
         let saved_path = PathBuf::from(&attachment.path);
 
         assert_eq!(attachment.kind, "image");
-        assert_eq!(attachment.label, "Screen capture · NextCore");
+        assert_eq!(attachment.label, "Screen capture · Workshed-Agent");
         assert_eq!(
             fs::read(&saved_path).expect("read saved image"),
             STANDARD.decode(PNG_BASE64).unwrap()

@@ -2,19 +2,19 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON_BIN="${TOKEN_WORKSHED_NEXTCORE_PYTHON:-$ROOT_DIR/.venv/bin/python}"
-SGLANG_ROOT="${TOKEN_WORKSHED_NEXTCORE_SGLANG_ROOT:-$HOME/Library/Application Support/token-workshed-nextcore/sglang-v0.5.22}"
+PYTHON_BIN="${TOKEN_WORKSHED_PYTHON:-${TOKEN_WORKSHED_NEXTCORE_PYTHON:-$ROOT_DIR/.venv/bin/python}}"
+SGLANG_ROOT="${TOKEN_WORKSHED_SGLANG_ROOT:-${TOKEN_WORKSHED_NEXTCORE_SGLANG_ROOT:-$HOME/Library/Application Support/token-workshed-0.3.0/sglang-v0.5.22}}"
 SGLANG_COMMIT="baa9befa381511cd4d56f83980951e5a45fffc6d"
 
 if [[ ! -x "$PYTHON_BIN" ]]; then
   echo "Python environment not found: $PYTHON_BIN" >&2
-  echo "Create a Python 3.12 environment or set TOKEN_WORKSHED_NEXTCORE_PYTHON." >&2
+  echo "Create a Python 3.12 environment or set TOKEN_WORKSHED_PYTHON." >&2
   exit 1
 fi
 "$PYTHON_BIN" - <<'PY'
 import sys
 if sys.version_info[:2] != (3, 12):
-    raise SystemExit("NextCore SGLang runtime requires Python 3.12.")
+    raise SystemExit("Token Workshed 0.3.0 SGLang runtime requires Python 3.12.")
 PY
 
 if [[ ! -d "$SGLANG_ROOT/.git" ]]; then

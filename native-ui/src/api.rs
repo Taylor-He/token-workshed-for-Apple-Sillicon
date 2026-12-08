@@ -186,6 +186,44 @@ impl ApiClient {
         self.get_json("/api/agent/dashboard")
     }
 
+    pub async fn crew_dashboard(self) -> Result<Value, String> {
+        self.get_json("/api/crew/dashboard")
+    }
+
+    pub async fn crew_save_bot(self, bot: Value) -> Result<Value, String> {
+        self.post_json("/api/crew/bots", bot)
+    }
+
+    pub async fn crew_delete_bot(self, bot_id: String) -> Result<Value, String> {
+        self.delete_json(&format!("/api/crew/bots/{bot_id}"))
+    }
+
+    pub async fn crew_builder(self, prompt: String, draft: Value) -> Result<Value, String> {
+        self.post_json(
+            "/api/crew/builder",
+            json!({ "prompt": prompt, "draft": draft }),
+        )
+    }
+
+    pub async fn crew_create_task(self, task: Value) -> Result<Value, String> {
+        self.post_json("/api/crew/tasks", task)
+    }
+
+    pub async fn crew_run_task(self, task_id: String) -> Result<Value, String> {
+        self.post_json(&format!("/api/crew/tasks/{task_id}/run"), json!({}))
+    }
+
+    pub async fn crew_cancel_task(self, task_id: String) -> Result<Value, String> {
+        self.post_json(&format!("/api/crew/tasks/{task_id}/cancel"), json!({}))
+    }
+
+    pub async fn crew_task_message(self, task_id: String, prompt: String) -> Result<Value, String> {
+        self.post_json(
+            &format!("/api/crew/tasks/{task_id}/messages"),
+            json!({ "prompt": prompt, "materials": [] }),
+        )
+    }
+
     pub async fn agent_action(self, command: Value) -> Result<Value, String> {
         self.post_json("/api/agent/actions", command)
     }
@@ -486,6 +524,14 @@ impl ApiClient {
                 "context": context,
             }),
         )
+    }
+
+    pub async fn workshed_generate_workflow_draft(self, description: String) -> Result<Value, String> {
+        let value = self.post_json(
+            "/api/manager/workshed/workflow-draft",
+            json!({"description": description}),
+        )?;
+        value.get("draft").cloned().ok_or_else(|| "The model returned no workflow draft.".to_string())
     }
 
     pub async fn workshed_work_orders(self) -> Result<Vec<Value>, String> {
@@ -798,7 +844,9 @@ impl ApiClient {
                 self.agent_token.trim()
             ));
         }
-        if path.starts_with("/api/agent/") && !self.agent_token.trim().is_empty() {
+        if (path.starts_with("/api/agent/") || path.starts_with("/api/crew/"))
+            && !self.agent_token.trim().is_empty()
+        {
             request.push_str(&format!(
                 "X-Token-Workshed-App-Session: {}\r\n",
                 self.agent_token.trim()
@@ -875,7 +923,9 @@ impl ApiClient {
                 self.manager_token.trim()
             ));
         }
-        if (path == "/api/chat/stream" || path.starts_with("/api/agent/"))
+        if (path == "/api/chat/stream"
+            || path.starts_with("/api/agent/")
+            || path.starts_with("/api/crew/"))
             && !self.agent_token.trim().is_empty()
         {
             request.push_str(&format!(
@@ -1567,7 +1617,7 @@ mod tests {
 
             let body = concat!(
                 "{\"type\":\"tool_results\",\"tool\":\"web_search\",\"message\":\"Found 1 search result\",\"empty_message\":\"No result links were returned.\",\"results\":[{\"title\":\"Python release\",\"url\":\"https://example.com/release\",\"snippet\":\"Security fixes\"}]}\n",
-                "{\"type\":\"tool_attachment\",\"attachment\":{\"mime_type\":\"image/png\",\"base64\":\"aGVsbG8=\",\"app\":\"NextCore\",\"window_title\":\"Chat\"}}\n",
+                "{\"type\":\"tool_attachment\",\"attachment\":{\"mime_type\":\"image/png\",\"base64\":\"aGVsbG8=\",\"app\":\"Token Workshed 0.3.0\",\"window_title\":\"Chat\"}}\n",
                 "{\"type\":\"done\",\"reply\":\"Attached\",\"model\":\"test-model\",\"metrics\":{}}\n"
             );
             write!(
@@ -1612,7 +1662,7 @@ mod tests {
         let attachment = attachment.expect("chat stream exposes the image attachment");
         assert_eq!(attachment.mime_type, "image/png");
         assert_eq!(attachment.base64, "aGVsbG8=");
-        assert_eq!(attachment.app, "NextCore");
+        assert_eq!(attachment.app, "Token Workshed 0.3.0");
         assert_eq!(attachment.window_title, "Chat");
         assert_eq!(search_results.len(), 1);
         assert_eq!(search_results[0].title, "Python release");

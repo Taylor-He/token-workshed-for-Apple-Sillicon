@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def main() -> None:
-    root = Path(os.environ.get("TOKEN_WORKSHED_NEXTCORE_OMNI_ROOT", Path.home() / "Library/Application Support/token-workshed-nextcore/omni"))
+    root = Path(os.environ.get("TOKEN_WORKSHED_OMNI_ROOT", Path.home() / "Library/Application Support/token-workshed-0.3.0/omni"))
     executable = root / ".venv/bin/sgl-omni"
     ffmpeg = Path("/opt/homebrew/opt/ffmpeg@7/lib")
     if not executable.is_file() or not ffmpeg.is_dir():

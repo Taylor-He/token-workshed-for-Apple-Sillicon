@@ -6,6 +6,14 @@ import sys
 
 import pytest
 
+pytest.importorskip(
+    "token_workshed_nextcore.platform",
+    reason="legacy MLX platform module is not part of the current 0.3.0 tree",
+)
+from tests._mlx_import_safety import probe_mlx_import
+
+HAS_MLX, MLX_IMPORT_REASON = probe_mlx_import("mlx.core")
+
 
 def test_is_apple_silicon():
     """Test Apple Silicon detection."""
@@ -14,12 +22,9 @@ def test_is_apple_silicon():
     if sys.platform == "darwin" and platform.machine() == "arm64":
         # Should be available on Apple Silicon Mac
         # (assuming MLX is installed)
-        try:
-            import mlx.core  # noqa: F401
-
-            assert is_mlx_available()
-        except ImportError:
-            pytest.skip("MLX not installed")
+        if not HAS_MLX:
+            pytest.skip(MLX_IMPORT_REASON or "MLX import is unavailable")
+        assert is_mlx_available()
     else:
         # Should not be available on other platforms
         assert not is_mlx_available()
@@ -77,10 +82,8 @@ def test_plugin_entry_point():
     if sys.platform != "darwin" or platform.machine() != "arm64":
         pytest.skip("Not on Apple Silicon")
 
-    try:
-        import mlx.core  # noqa: F401
-    except ImportError:
-        pytest.skip("MLX not installed")
+    if not HAS_MLX:
+        pytest.skip(MLX_IMPORT_REASON or "MLX import is unavailable")
 
     result = mlx_platform_plugin()
     assert result == "token_workshed_nextcore.platform.MLXPlatform"

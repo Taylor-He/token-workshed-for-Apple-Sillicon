@@ -61,7 +61,7 @@ def test_unsupported_multimodal_capabilities_are_disabled_in_model_list() -> Non
     assert capabilities["asr"] is False
     assert capabilities["tts"] is False
     assert capabilities["multimodal_reason"] == (
-        "Image, video, ASR, and TTS inputs are not supported by this NextCore build."
+        "Image, video, ASR, and TTS inputs are not supported by this Token Workshed 0.3.0 build."
     )
 
 

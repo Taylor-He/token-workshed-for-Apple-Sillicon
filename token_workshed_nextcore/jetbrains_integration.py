@@ -6,7 +6,7 @@ show the values from ``/api/jetbrains/integration`` while the JetBrains plugin
 only consumes the loopback discovery record and the non-secret ACP command.
 Provider authentication, project policy, and the Agent runtime stay in this
 App-owned process. External MCP clients are given an empty tool list; the
-NextCore chat surface is the only entry point for the built-in Agent tools.
+Workshed-Agent chat surface is the only entry point for the built-in Agent tools.
 """
 
 from __future__ import annotations
@@ -322,7 +322,7 @@ def _prepare_fim_completion(body: dict[str, Any], manager: Any) -> dict[str, Any
     if not isinstance(prefix, str) or not isinstance(suffix, str):
         raise HTTPException(
             status_code=400,
-            detail="NextCore FIM completion requires string prompt and suffix fields.",
+            detail="Token Workshed 0.3.0 FIM completion requires string prompt and suffix fields.",
         )
     model = str(body.get("model") or "").strip()
     fim_prompt = build_fim_prompt(
@@ -649,14 +649,14 @@ def register_jetbrains_integration_routes(
     async def jetbrains_mcp_tools(request: Request) -> dict[str, Any]:
         _internal_token(request)
         # The App's SGLang Agent tools (including file, terminal, browser, and
-        # computer control) are callable only from the NextCore chat surface.
+        # computer control) are callable only from the Workshed-Agent chat surface.
         # An arbitrary upstream MCP registry cannot be safely classified by
         # tool name or description, so never expose it to external MCP clients.
         return {
             "ok": True,
             "tools": [],
             "count": 0,
-            "message": "Agent tools are available only from NextCore chat.",
+            "message": "Agent tools are available only from Workshed-Agent chat.",
         }
 
     @app.post("/api/jetbrains/mcp/call")
@@ -664,7 +664,7 @@ def register_jetbrains_integration_routes(
         _internal_token(request)
         raise HTTPException(
             status_code=403,
-            detail="Agent tools are available only from NextCore chat.",
+            detail="Agent tools are available only from Workshed-Agent chat.",
         )
 
     @app.post("/api/jetbrains/mcp/intellij-policy")

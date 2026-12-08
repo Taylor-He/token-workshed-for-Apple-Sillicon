@@ -1,4 +1,4 @@
-"""Reference schema for NextCore's native desktop-control tool."""
+"""Reference schema for Workshed-Agent's native desktop-control tool."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ COMPUTER_USE_SCHEMA: dict[str, Any] = {
     "name": "computer_use",
     "description": (
         "Operate desktop applications through the CUA Driver managed by "
-        "Token Workshed NextCore. The pinned driver is downloaded on first "
+        "Token Workshed 0.3.0. The pinned driver is downloaded on first "
         "use. macOS Accessibility and Screen Recording permissions may be "
         "required. Capture a fresh accessibility tree before using element indices."
     ),

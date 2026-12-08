@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Nemotron tool call parser for Token Workshed NextCore.
+Nemotron tool call parser for Token Workshed 0.3.0.
 
 Handles NVIDIA Nemotron models' tool calling format:
 - <tool_call><function=name><parameter=p>v</parameter></function></tool_call>

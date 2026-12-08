@@ -1,4 +1,4 @@
-"""NextCore's pinned CUA Driver backend for macOS computer control.
+"""Workshed-Agent's pinned CUA Driver backend for macOS computer control.
 
 Speaks MCP over stdio to `cua-driver`. The Python `mcp` SDK is async, so we
 run a dedicated asyncio event loop on a background thread and marshal sync
@@ -46,12 +46,12 @@ logger = logging.getLogger(__name__)
 # Update checking
 # ---------------------------------------------------------------------------
 #
-# The CUA Driver executable is supplied by the NextCore app and pinned by
+# The CUA Driver executable is supplied by the Token Workshed 0.3.0 app and pinned by
 # agent.driver_manager. Do not invoke the driver's self-update path here.
 
 _CUA_DRIVER_CMD = os.environ.get("TOKEN_WORKSHED_CUA_DRIVER_CMD", "cua-driver")
 _CUA_DRIVER_ARGS = ["mcp"]
-_NEXTCORE_BUNDLE_ID = "com.taylorhe.tokenworkshed.nextcore"
+_WORKSHED_BUNDLE_ID = "com.taylorhe.tokenworkshed.workshed030"
 
 # Whole-screen / desktop capture. cua-driver is a window-oriented driver —
 # its `get_window_state` / `screenshot` tools capture a single window (by
@@ -88,7 +88,7 @@ _CUA_TELEMETRY_ENV_VAR = "CUA_DRIVER_RS_TELEMETRY_ENABLED"
 
 
 def _cua_telemetry_disabled() -> bool:
-    """NextCore disables the CUA driver's anonymous telemetry by default."""
+    """Token Workshed 0.3.0 disables the CUA driver's anonymous telemetry by default."""
     return True
 
 
@@ -103,18 +103,18 @@ def cua_driver_child_env(base_env: Optional[Dict[str, str]] = None) -> Dict[str,
     Credentials are stripped before adding the non-secret TCC host identity.
     When telemetry is disabled (the default), inject
     ``CUA_DRIVER_RS_TELEMETRY_ENABLED=0``. On macOS, mark the driver as
-    embedded so it remains within the NextCore app's TCC responsibility chain.
+    embedded so it remains within the Token Workshed 0.3.0 app's TCC responsibility chain.
     """
     inherited = dict(base_env if base_env is not None else os.environ)
     host_bundle_id = (
         inherited.get("TOKEN_WORKSHED_APP_BUNDLE_ID", "").strip()
-        or _NEXTCORE_BUNDLE_ID
+        or _WORKSHED_BUNDLE_ID
     )
     env = sanitized_environment(inherited)
     if _cua_telemetry_disabled():
         env[_CUA_TELEMETRY_ENV_VAR] = "0"
     if _is_macos():
-        # Embedded mode keeps the runtime in NextCore's TCC responsibility
+        # Embedded mode keeps the runtime in Token Workshed's TCC responsibility
         # chain and prevents CUA Driver from launching its standalone app.
         env["CUA_DRIVER_EMBEDDED"] = "1"
         env["CUA_DRIVER_HOST_BUNDLE_ID"] = host_bundle_id
@@ -122,7 +122,7 @@ def cua_driver_child_env(base_env: Optional[Dict[str, str]] = None) -> Dict[str,
 
 
 def _mcp_args_for_host(args: List[str]) -> List[str]:
-    """Apply NextCore's fixed macOS embedded-runtime contract."""
+    """Apply Workshed-Agent's fixed macOS embedded-runtime contract."""
     resolved = list(args)
     if not _is_macos():
         return resolved
@@ -134,7 +134,7 @@ def _mcp_args_for_host(args: List[str]) -> List[str]:
     if "--host-bundle-id" not in resolved:
         bundle_id = (
             os.environ.get("TOKEN_WORKSHED_APP_BUNDLE_ID", "").strip()
-            or _NEXTCORE_BUNDLE_ID
+            or _WORKSHED_BUNDLE_ID
         )
         resolved.extend(["--host-bundle-id", bundle_id])
     return resolved
@@ -149,7 +149,7 @@ def _resolve_mcp_invocation(
     """Return ``(command, args)`` that spawn cua-driver's stdio MCP server.
 
     Ask the pinned driver for its canonical MCP invocation. macOS then adds
-    the direct embedded flags required to keep TCC attribution with NextCore.
+    the direct embedded flags required to keep TCC attribution with Token Workshed 0.3.0.
 
     Falls back to ``(driver_cmd, ["mcp"])`` for older drivers that don't
     expose ``manifest``, or any indeterminate failure — the wrapper must
@@ -240,13 +240,13 @@ def _is_macos() -> bool:
 
 
 def cua_driver_binary_available(driver_command: str | None = None) -> bool:
-    """True if the NextCore-managed CUA Driver executable is available."""
+    """True if the Token Workshed 0.3.0-managed CUA Driver executable is available."""
     return bool(shutil.which(driver_command or _CUA_DRIVER_CMD))
 
 
 def cua_driver_install_hint() -> str:
     return (
-        "NextCore could not start its managed CUA Driver. Retry from the app "
+        "Token Workshed 0.3.0 could not start its managed CUA Driver. Retry from the app "
         "after checking your network connection and macOS computer-control permissions."
     )
 
@@ -689,7 +689,7 @@ class _CuaDriverSession:
                 "cua-driver session never reached ready (timeout 30s; "
                 f"stuck in phase: {phase}). "
                 "Check macOS Accessibility and Screen Recording permissions "
-                "for Token Workshed NextCore and the CUA Driver, then restart the app."
+                "for Token Workshed 0.3.0 and the CUA Driver, then restart the app."
             )
         # If setup failed, the lifecycle coroutine set _setup_error
         # before setting _ready_event. Re-raise it on the caller's thread.
@@ -1146,9 +1146,9 @@ class CuaDriverBackend(ComputerUseBackend):
         # The app keeps one driver backend alive for its process lifetime, so
         # this session id remains stable across its chat runs. cua-driver uses
         # it to keep cursor overlays and per-session state associated with the
-        # same NextCore Agent runtime. Sessions are additive on the driver side;
+        # same Workshed-Agent runtime. Sessions are additive on the driver side;
         # older builds degrade to the anonymous / unsynced path.
-        self._session_id: str = f"nextcore-{uuid.uuid4().hex[:12]}"
+        self._session_id: str = f"workshed-agent-{uuid.uuid4().hex[:12]}"
 
     @property
     def session_id(self) -> str:
@@ -1156,7 +1156,7 @@ class CuaDriverBackend(ComputerUseBackend):
 
     # ── Lifecycle ──────────────────────────────────────────────────
     def start(self) -> None:
-        # The driver is pinned and managed by NextCore; no background updater
+        # The driver is pinned and managed by Token Workshed 0.3.0; no background updater
         # or external Agent runtime is started here.
         self._session.start()
 

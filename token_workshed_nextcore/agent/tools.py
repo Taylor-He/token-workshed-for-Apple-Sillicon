@@ -1,4 +1,4 @@
-"""Built-in local and web tools owned exclusively by the NextCore app chat."""
+"""Built-in local and web tools owned exclusively by Workshed-Agent chat."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from html.parser import HTMLParser
 from itertools import chain
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse
+from urllib.parse import unquote, urlencode, urljoin, urlparse
 
 import requests
 
@@ -49,15 +49,34 @@ def _web_request(
     headers: dict[str, str],
     timeout: tuple[int, int],
     cancel_event,
+    local_only: bool = False,
 ) -> requests.Response:
     _check_web_cancelled(cancel_event)
-    response = requests.get(
-        url,
-        headers=headers,
-        timeout=timeout,
-        stream=True,
-        allow_redirects=False,
-    )
+    session = None
+    if local_only:
+        session = requests.Session()
+        session.trust_env = False
+        try:
+            response = session.get(
+                url,
+                headers=headers,
+                timeout=timeout,
+                stream=True,
+                allow_redirects=False,
+            )
+        except Exception:
+            session.close()
+            raise
+        # Keep the session alive while the streaming response is being read.
+        response._workshed_session = session  # type: ignore[attr-defined]
+    else:
+        response = requests.get(
+            url,
+            headers=headers,
+            timeout=timeout,
+            stream=True,
+            allow_redirects=False,
+        )
     if cancel_event is not None:
         with _WEB_REQUEST_LOCK:
             _WEB_REQUESTS.setdefault(cancel_event, set()).add(response)
@@ -71,6 +90,10 @@ def _web_request(
 
 
 def _release_web_response(cancel_event, response: requests.Response) -> None:
+    session = getattr(response, "_workshed_session", None)
+    if session is not None:
+        session.close()
+        delattr(response, "_workshed_session")
     if cancel_event is None:
         return
     with _WEB_REQUEST_LOCK:
@@ -112,7 +135,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "web_search",
-            "description": "Search the public web and return a short list of relevant result titles, URLs, and snippets.",
+            "description": "Search the public web through Sift & Go's local voting search system and return its ranked result titles, URLs, and snippets. Do not generate an AI search summary.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -139,7 +162,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "terminal",
-            "description": "Run a shell command as the current macOS user. No sudo or privilege escalation. Long commands can be stopped from NextCore chat.",
+            "description": "Run a shell command as the current macOS user. No sudo or privilege escalation. Long commands can be stopped from Workshed-Agent chat.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -158,7 +181,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "file",
-            "description": "Read, write, list, search, or delete a file in a path accessible to Token Workshed NextCore under macOS privacy permissions. File deletion removes a single file only.",
+            "description": "Read, write, list, search, or delete a file in a path accessible to Token Workshed 0.3.0 under macOS privacy permissions. File deletion removes a single file only.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -178,7 +201,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "computer_use",
-            "description": "Inspect and operate macOS applications. For a read-only screen or window visibility check, call this with action='capture' exactly once, mode='ax' for text-only inspection or mode='vision' for visual inspection, and app set to the requested application when named. Capture does not click or type. NextCore manages and prestarts the CUA Driver when the desktop app opens. macOS Accessibility and Screen Recording permissions are checked before computer use.",
+            "description": "Inspect and operate macOS applications. For a read-only screen or window visibility check, call this with action='capture' exactly once, mode='ax' for text-only inspection or mode='vision' for visual inspection, and app set to the requested application when named. Capture does not click or type. Workshed-Agent manages and prestarts the CUA Driver when the desktop app opens. macOS Accessibility and Screen Recording permissions are checked before computer use.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -230,7 +253,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "browser",
-            "description": "Inspect and operate Chromium pages using NextCore's CUA Driver. Use an isolated profile by default. An existing signed-in profile can be attached only when the user has explicitly enabled that exact PID/window in NextCore; then call prepare_existing with its profile_id, pid, and window_id.",
+            "description": "Inspect and operate Chromium pages using Workshed-Agent's CUA Driver. Use an isolated profile by default. An existing signed-in profile can be attached only when the user has explicitly enabled that exact PID/window in Workshed-Agent; then call prepare_existing with its profile_id, pid, and window_id.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -268,21 +291,21 @@ def _function_tool(name: str, description: str, parameters: dict[str, Any]) -> d
 
 
 MANAGED_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
-    _function_tool("memory", "Search, recall, save, update, roll back, or delete persistent private memories in this NextCore installation. Never save credentials, secrets, or private keys.", {
+    _function_tool("memory", "Search, recall, save, update, roll back, or delete persistent private memories for Workshed-Agent. Never save credentials, secrets, or private keys.", {
         "type": "object", "properties": {
             "action": {"type": "string", "enum": ["search", "list", "save", "revisions", "rollback", "delete"]},
             "query": {"type": "string"}, "id": {"type": "string"}, "revision": {"type": "integer"},
             "title": {"type": "string"}, "body": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}},
         }, "required": ["action"],
     }),
-    _function_tool("skills", "Create or update a Markdown Skill, search and read existing Skills, list revisions, roll back, enable, or delete a Skill stored by NextCore.", {
+    _function_tool("skills", "Create or update a Markdown Skill, search and read existing Skills, list revisions, roll back, enable, or delete a Skill stored for Workshed-Agent.", {
         "type": "object", "properties": {
             "action": {"type": "string", "enum": ["search", "list", "save", "revisions", "rollback", "enable", "delete"]},
             "query": {"type": "string"}, "id": {"type": "string"}, "revision": {"type": "integer"},
             "name": {"type": "string"}, "description": {"type": "string"}, "body": {"type": "string"}, "enabled": {"type": "boolean"},
         }, "required": ["action"],
     }),
-    _function_tool("session_search", "Search indexed messages from the user's past NextCore conversations.", {
+    _function_tool("session_search", "Search indexed messages from the user's past Workshed-Agent conversations.", {
         "type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["query"],
     }),
     _function_tool("delegate", "Delegate up to two independent subtasks to parallel child Agents. They share the current SGLang service and can only use tools in the parent's allowed scope.", {
@@ -336,51 +359,6 @@ class _TextExtractor(HTMLParser):
             self.parts.append(data.strip())
 
 
-class _SearchParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.results: list[dict[str, str]] = []
-        self._current: dict[str, str] | None = None
-        self._capture_field = ""
-        self._capture_tag = ""
-
-    def _finish_current(self) -> None:
-        if self._current is not None:
-            self.results.append(self._current)
-            self._current = None
-        self._capture_field = ""
-        self._capture_tag = ""
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        values = dict(attrs)
-        classes = set((values.get("class", "") or "").split())
-        if tag == "a" and "result__a" in classes:
-            self._finish_current()
-            self._current = {
-                "url": values.get("href", "") or "",
-                "title": "",
-                "snippet": "",
-            }
-            self._capture_field = "title"
-            self._capture_tag = tag
-        elif self._current is not None and "result__snippet" in classes:
-            self._capture_field = "snippet"
-            self._capture_tag = tag
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == self._capture_tag:
-            self._capture_field = ""
-            self._capture_tag = ""
-
-    def handle_data(self, data: str) -> None:
-        if self._current is not None and self._capture_field:
-            self._current[self._capture_field] += data
-
-    def close(self) -> None:
-        super().close()
-        self._finish_current()
-
-
 def _public_http_url(url: str) -> str:
     parsed = urlparse(url.strip())
     if (
@@ -418,56 +396,137 @@ def _public_http_url(url: str) -> str:
     return parsed.geturl()
 
 
+def _sift_search_url() -> str:
+    """Return Sift & Go's loopback voting-search endpoint, never a remote service."""
+    base = os.environ.get(
+        "TOKEN_WORKSHED_SIFT_SEARCH_URL", "http://127.0.0.1:8080"
+    ).strip().rstrip("/")
+    parsed = urlparse(base)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(
+            "Sift & Go search must use a local URL such as http://127.0.0.1:8080."
+        )
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Sift & Go search URL has an invalid port.") from exc
+    return base + "/search"
+
+
+def _search_result_text(value: Any, *, limit: int) -> str:
+    parser = _TextExtractor()
+    parser.feed(str(value or ""))
+    return re.sub(r"\s+", " ", " ".join(parser.parts)).strip()[:limit]
+
+
 def _web_search(query: str, max_results: int = 5, *, cancel_event=None) -> str:
     query = query.strip()
     if not query or len(query) > 500:
         raise ValueError("Search query must contain 1 to 500 characters.")
-    response = _web_request(
-        "https://html.duckduckgo.com/html/?q=" + quote_plus(query),
-        headers={"User-Agent": "Mozilla/5.0 (compatible; TokenWorkshedNextCore/1.0)"},
-        timeout=(8, 18),
-        cancel_event=cancel_event,
+    search_url = _sift_search_url()
+    query_params = urlencode(
+        {
+            "q": query,
+            "categories": "general",
+            "format": "json",
+            "safesearch": 0,
+        }
     )
+    response = None
     try:
-        response.raise_for_status()
+        response = _web_request(
+            f"{search_url}?{query_params}",
+            headers={
+                "User-Agent": "TokenWorkshed/0.3.0 (Sift & Go search client)",
+                "Accept": "application/json",
+            },
+            timeout=(5, 20),
+            cancel_event=cancel_event,
+            local_only=True,
+        )
+        if response.status_code != 200:
+            if response.status_code in {400, 403}:
+                raise RuntimeError(
+                    "Sift & Go rejected JSON search. Enable the json output format in its local settings."
+                )
+            raise RuntimeError(
+                f"Sift & Go search returned HTTP {response.status_code}."
+            )
+        ranking_status = response.headers.get("X-Sift-Ranking", "").strip().lower()
+        if not ranking_status:
+            raise RuntimeError(
+                "The local search service did not report Sift voting. Start Sift & Go "
+                "with its ranking system enabled, then retry."
+            )
         raw = _read_web_response(
             response, limit=MAX_WEB_BYTES, cancel_event=cancel_event
         )
-        parser = _SearchParser()
-        parser.feed(raw.decode(response.encoding or "utf-8", errors="replace"))
-        parser.close()
-        rows = []
-        for item in parser.results:
+        try:
+            payload = json.loads(
+                raw.decode(response.encoding or "utf-8", errors="replace")
+            )
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Sift & Go returned invalid JSON search results.") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+            raise RuntimeError("Sift & Go returned an unsupported search response.")
+
+        rows: list[dict[str, str]] = []
+        seen_urls: set[str] = set()
+        for item in payload["results"]:
             _check_web_cancelled(cancel_event)
-            href = item["url"]
-            if href.startswith("//duckduckgo.com/l/"):
-                href = "https:" + href
-            if "duckduckgo.com/l/" in href:
-                href = parse_qs(urlparse(href).query).get("uddg", [href])[0]
+            if not isinstance(item, dict):
+                continue
             try:
-                href = _public_http_url(unquote(href))
+                href = _public_http_url(str(item.get("url") or ""))
             except ValueError:
                 continue
-            rows.append(
-                {
-                    "title": re.sub(r"\s+", " ", html.unescape(item["title"])).strip(),
-                    "url": href,
-                    "snippet": re.sub(r"\s+", " ", html.unescape(item.get("snippet", ""))).strip()[:500],
-                }
+            if href in seen_urls:
+                continue
+            title = _search_result_text(item.get("title"), limit=300)
+            snippet = _search_result_text(
+                item.get("content") or item.get("snippet"), limit=500
             )
+            if not title and not snippet:
+                continue
+            rows.append({"title": title or href, "url": href, "snippet": snippet})
+            seen_urls.add(href)
             if len(rows) >= max(1, min(int(max_results), 8)):
                 break
-        return json.dumps({"query": query, "results": rows}, ensure_ascii=False)
+
+        return json.dumps(
+            {
+                "query": query,
+                "provider": "Sift & Go vote search",
+                "ranking_status": ranking_status,
+                "results": rows,
+            },
+            ensure_ascii=False,
+        )
+    except InterruptedError:
+        raise
+    except requests.RequestException as exc:
+        raise RuntimeError(
+            "Could not connect to Sift & Go search at "
+            f"{search_url}. Start its local search service and retry."
+        ) from exc
     finally:
-        response.close()
-        _release_web_response(cancel_event, response)
+        if response is not None:
+            response.close()
+            _release_web_response(cancel_event, response)
 
 
 def _web_fetch(url: str, *, cancel_event=None) -> str:
     target = _public_http_url(url)
     response = _web_request(
         target,
-        headers={"User-Agent": "Mozilla/5.0 (compatible; TokenWorkshedNextCore/1.0)"},
+        headers={"User-Agent": "Mozilla/5.0 (compatible; TokenWorkshed/0.3.0)"},
         timeout=(8, 20),
         cancel_event=cancel_event,
     )
@@ -489,7 +548,7 @@ def _web_fetch(url: str, *, cancel_event=None) -> str:
                 response = _web_request(
                     target,
                     headers={
-                        "User-Agent": "Mozilla/5.0 (compatible; TokenWorkshedNextCore/1.0)"
+                        "User-Agent": "Mozilla/5.0 (compatible; TokenWorkshed/0.3.0)"
                     },
                     timeout=(8, 20),
                     cancel_event=cancel_event,
@@ -546,7 +605,7 @@ def _terminal(args: dict[str, Any], cancel_event) -> str:
     if re.search(
         r"(?i)(?<![\w.-])(sudo|doas|su|pkexec)(?![\w.-])", command
     ) or re.search(r"(?is)with\s+administrator\s+privileges", command):
-        raise ValueError("Privilege escalation is disabled in NextCore Agent commands.")
+        raise ValueError("Privilege escalation is disabled in Workshed-Agent commands.")
     timeout = max(1, min(int(args.get("timeout_seconds", 120)), 300))
     process = subprocess.Popen(
         # `-f` avoids loading user/global startup files that could reintroduce
@@ -735,8 +794,8 @@ def _action_result_json(result: Any) -> str:
     ):
         payload["message"] = (
             "macOS blocked computer control. Enable Accessibility and Screen Recording "
-            "for Token Workshed NextCore or the CUA Driver in System Settings > "
-            "Privacy & Security, then retry. NextCore does not bypass macOS privacy controls."
+            "for Token Workshed 0.3.0 or the CUA Driver in System Settings > "
+            "Privacy & Security, then retry. Workshed-Agent does not bypass macOS privacy controls."
         )
     return json.dumps(payload, ensure_ascii=False, default=str)
 
@@ -748,8 +807,8 @@ def _computer_use(args: dict[str, Any], app_data_dir: Path, cancel_event) -> str
         raise MacOSPermissionRequiredError(_CUA_PERMISSION_ERROR)
     if _CUA_PERMISSION_ERROR and _CUA_PERMISSION_CAPTURE_PROBE_USED:
         raise MacOSPermissionRequiredError(
-            f"{_CUA_PERMISSION_ERROR} NextCore already attempted its one read-only "
-            "capture. Grant the permissions, quit and reopen NextCore, then retry."
+            f"{_CUA_PERMISSION_ERROR} Workshed-Agent already attempted its one read-only "
+            "capture. Grant the permissions, quit and reopen Token Workshed 0.3.0, then retry."
         )
 
     backend = _get_computer_backend(
@@ -764,9 +823,9 @@ def _computer_use(args: dict[str, Any], app_data_dir: Path, cancel_event) -> str
             raise MacOSPermissionRequiredError(_CUA_PERMISSION_ERROR)
         if _CUA_PERMISSION_CAPTURE_PROBE_USED:
             raise MacOSPermissionRequiredError(
-                f"{_CUA_PERMISSION_ERROR} NextCore already attempted its one "
+                f"{_CUA_PERMISSION_ERROR} Workshed-Agent already attempted its one "
                 "read-only capture. Grant the permissions, quit and reopen "
-                "NextCore, then retry."
+                "Token Workshed 0.3.0, then retry."
             )
         _CUA_PERMISSION_CAPTURE_PROBE_USED = True
 
@@ -779,26 +838,26 @@ def _computer_use(args: dict[str, Any], app_data_dir: Path, cancel_event) -> str
         except Exception as exc:
             if _CUA_PERMISSION_ERROR:
                 raise MacOSPermissionRequiredError(
-                    f"{_CUA_PERMISSION_ERROR} NextCore tried one read-only capture "
+                    f"{_CUA_PERMISSION_ERROR} Workshed-Agent tried one read-only capture "
                     "to register the missing permission with macOS. Grant it in "
-                    "System Settings, quit and reopen NextCore, then retry."
+                    "System Settings, quit and reopen Token Workshed 0.3.0, then retry."
                 ) from exc
             raise
         if result.width <= 0 and not result.elements:
             if _CUA_PERMISSION_ERROR:
                 raise MacOSPermissionRequiredError(
-                    f"{_CUA_PERMISSION_ERROR} NextCore tried one read-only capture "
+                    f"{_CUA_PERMISSION_ERROR} Workshed-Agent tried one read-only capture "
                     "to register the missing permission with macOS. Grant it in "
-                    "System Settings, quit and reopen NextCore, then retry."
+                    "System Settings, quit and reopen Token Workshed 0.3.0, then retry."
                 )
             raise RuntimeError(
-                "No accessible window state was returned. Make sure the app is open and enable Accessibility and Screen Recording for Token Workshed NextCore or the CUA Driver in System Settings > Privacy & Security."
+                "No accessible window state was returned. Make sure the app is open and enable Accessibility and Screen Recording for Token Workshed 0.3.0 or the CUA Driver in System Settings > Privacy & Security."
             )
         if capture_mode == "vision" and not result.png_b64:
             if _CUA_PERMISSION_ERROR:
                 raise MacOSPermissionRequiredError(
                     f"{_CUA_PERMISSION_ERROR} Screen Recording returned no image. "
-                    "Grant it in System Settings, quit and reopen NextCore, then retry."
+                    "Grant it in System Settings, quit and reopen Token Workshed 0.3.0, then retry."
                 )
             raise RuntimeError(
                 "The screen capture returned no image pixels, so it cannot be shown in chat."
@@ -1195,9 +1254,9 @@ def _browser(args: dict[str, Any], app_data_dir: Path, cancel_event, authorizati
         pid = int(args.get("pid") or 0)
         window_id = int(args.get("window_id") or 0)
         if profile is None or int(profile["pid"]) != pid or int(profile["window_id"]) != window_id:
-            raise PermissionError("This exact Chromium window is not enabled for signed-in profile access in NextCore.")
+            raise PermissionError("This exact Chromium window is not enabled for signed-in profile access in Workshed-Agent.")
         if not bool(getattr(backend, "allow_existing_profile", False)):
-            raise RuntimeError("Restart the NextCore browser session after enabling this profile, then retry.")
+            raise RuntimeError("Restart the Workshed-Agent browser session after enabling this profile, then retry.")
         result = backend.call_tool(
             "browser_prepare",
             {
@@ -1324,7 +1383,7 @@ def execute_tool(
             return _file(arguments, cancel_event=cancel_event)
         except PermissionError as exc:
             raise RuntimeError(
-                "macOS denied file access. For protected locations, add Token Workshed NextCore to System Settings > Privacy & Security > Full Disk Access, then retry. NextCore does not bypass macOS privacy controls."
+                "macOS denied file access. For protected locations, add Token Workshed 0.3.0 to System Settings > Privacy & Security > Full Disk Access, then retry. Workshed-Agent does not bypass macOS privacy controls."
             ) from exc
     if name == "computer_use":
         try:
@@ -1335,8 +1394,8 @@ def execute_tool(
         except PermissionError as exc:
             raise RuntimeError(
                 "macOS blocked computer control. Enable Accessibility and Screen Recording "
-                "for Token Workshed NextCore or the CUA Driver in System Settings > "
-                "Privacy & Security, then retry. NextCore does not bypass macOS privacy controls."
+                "for Token Workshed 0.3.0 or the CUA Driver in System Settings > "
+                "Privacy & Security, then retry. Workshed-Agent does not bypass macOS privacy controls."
             ) from exc
     if name == "browser":
         try:
@@ -1346,9 +1405,9 @@ def execute_tool(
             )
         except PermissionError as exc:
             raise RuntimeError(
-                "macOS blocked browser or computer control. Enable the requested permissions in System Settings > Privacy & Security. NextCore does not bypass macOS privacy controls."
+                "macOS blocked browser or computer control. Enable the requested permissions in System Settings > Privacy & Security. Workshed-Agent does not bypass macOS privacy controls."
             ) from exc
-    raise ValueError(f"Unknown NextCore Agent tool: {name}")
+    raise ValueError(f"Unknown Workshed-Agent tool: {name}")
 
 
 def _run_computer_action(action, cancel_event) -> str:

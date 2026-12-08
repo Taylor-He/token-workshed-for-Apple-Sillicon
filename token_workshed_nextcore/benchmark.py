@@ -183,7 +183,7 @@ def main() -> None:
     parser.add_argument("--video", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.mllm or args.video:
-        parser.error("Multimodal benchmarking is not supported by this NextCore build.")
+        parser.error("Multimodal benchmarking is not supported by this Token Workshed 0.3.0 build.")
 
     summary = run_benchmark(
         args.model,

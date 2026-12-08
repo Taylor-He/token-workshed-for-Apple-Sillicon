@@ -1,4 +1,4 @@
-"""Small, dependency-free schedule parser used by NextCore's local scheduler."""
+"""Small, dependency-free schedule parser used by Workshed-Agent's scheduler."""
 
 from __future__ import annotations
 

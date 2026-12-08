@@ -2,20 +2,40 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-NextCore}"
+VERSION="${1:-0.3.0}"
 RUNTIME_VERSION="0.5.22"
 SGLANG_COMMIT="baa9befa381511cd4d56f83980951e5a45fffc6d"
-PYTHON_BOOTSTRAP_VERSION="${3:-3.12.8}"
+PYTHON_BOOTSTRAP_VERSION="${3:-3.12.10}"
 PYTHON_BOOTSTRAP_SHA256="${4:-}"
+if [[ -z "$PYTHON_BOOTSTRAP_SHA256" && "$PYTHON_BOOTSTRAP_VERSION" == "3.12.10" ]]; then
+  PYTHON_BOOTSTRAP_SHA256="8373e58da4ea146b3eb1c1f9834f19a319440b6b679b06050b1f9ee3237aa8e4"
+fi
 
-APP_NAME="nextcore.app"
-APP_PATH="$ROOT_DIR/dist/$APP_NAME"
-OUT_PKG="$ROOT_DIR/dist/token-workshed NextCore.pkg"
-UPDATE_OUT_PKG="$ROOT_DIR/dist/token-workshed NextCore Update.pkg"
+APP_NAME="Token Workshed 0.3.0.app"
+PKG_OUTPUT_DIR="${TOKEN_WORKSHED_PKG_OUTPUT_DIR:-$ROOT_DIR/dist}"
+APP_PATH="${TOKEN_WORKSHED_APP_INPUT_PATH:-$PKG_OUTPUT_DIR/$APP_NAME}"
+OUT_PKG="$PKG_OUTPUT_DIR/token-workshed-0.3.0.pkg"
+UPDATE_OUT_PKG="$PKG_OUTPUT_DIR/token-workshed-0.3.0-update.pkg"
+# Use the disposable FAT staging image by default. Some macOS APFS filesystems
+# reattach com.apple.provenance after xattr removal, which correctly fails the
+# strict payload check; the FAT path avoids provenance and AppleDouble metadata.
+PACKAGE_STAGE_FS="${TOKEN_WORKSHED_PKG_STAGE_FS:-fat}"
+
+filesystem_type() {
+  local device
+  device="$(/bin/df "$1" | /usr/bin/awk 'END { print $1 }')"
+  /usr/sbin/diskutil info -plist "$device" \
+    | /usr/bin/plutil -extract FilesystemType raw -o - -
+}
 PYTHON_PKG_URL="https://www.python.org/ftp/python/${PYTHON_BOOTSTRAP_VERSION}/python-${PYTHON_BOOTSTRAP_VERSION}-macos11.pkg"
 
-if [[ "$VERSION" != "NextCore" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "Invalid installer version: $VERSION (expected NextCore or MAJOR.MINOR.PATCH)." >&2
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Invalid installer version: $VERSION (expected MAJOR.MINOR.PATCH)." >&2
+  exit 2
+fi
+
+if [[ ! "$PYTHON_BOOTSTRAP_SHA256" =~ ^[[:xdigit:]]{64}$ ]]; then
+  echo "A verified 64-character Python bootstrap SHA-256 is required (argument 4)." >&2
   exit 2
 fi
 
@@ -25,12 +45,14 @@ if [[ ! -d "$APP_PATH" ]]; then
   exit 1
 fi
 
-NATIVE_UI_APP_BIN="$APP_PATH/Contents/Helpers/NextCore UI.app/Contents/MacOS/token-workshed-native-ui"
+NATIVE_UI_APP_BIN="$APP_PATH/Contents/Helpers/Workshed UI.app/Contents/MacOS/token-workshed-native-ui"
 if [[ ! -x "$NATIVE_UI_APP_BIN" ]]; then
   echo "Error: missing native UI binary in app bundle: $NATIVE_UI_APP_BIN"
   echo "Build native-ui with cargo --release, then rebuild the .app with token-workshed.spec."
   exit 1
 fi
+
+/usr/bin/codesign --verify --deep --strict "$APP_PATH"
 
 APP_BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")"
 APP_BUNDLE_BUILD_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Contents/Info.plist")"
@@ -40,23 +62,127 @@ if [[ "$APP_BUNDLE_VERSION" != "$VERSION" || "$APP_BUNDLE_BUILD_VERSION" != "$VE
   exit 1
 fi
 
-BUILD_DIR="$ROOT_DIR/build/pkg"
+BUILD_DIR="${TOKEN_WORKSHED_PKG_BUILD_DIR:-$ROOT_DIR/build/pkg}"
+if [[ "$BUILD_DIR" != "$ROOT_DIR"/build/* || "$BUILD_DIR" == "$ROOT_DIR/build" ]]; then
+  echo "Package build directory must be a dedicated child of $ROOT_DIR/build: $BUILD_DIR" >&2
+  exit 2
+fi
 COMP_DIR="$BUILD_DIR/components"
-ROOTS_DIR="$BUILD_DIR/pkgroots"
+ROOTS_DIR="${TOKEN_WORKSHED_PKG_ROOTS_DIR:-$BUILD_DIR/pkgroots}"
+if [[ "$ROOTS_DIR" != "$ROOT_DIR"/build/* || "$ROOTS_DIR" == "$ROOT_DIR/build" ]]; then
+  echo "Package payload roots directory must be a dedicated child of $ROOT_DIR/build: $ROOTS_DIR" >&2
+  exit 2
+fi
+if [[ -n "${TOKEN_WORKSHED_PKG_ROOTS_DIR:-}" ]] && [[ "$ROOTS_DIR" == "$BUILD_DIR" || "$ROOTS_DIR" == "$BUILD_DIR"/* || "$BUILD_DIR" == "$ROOTS_DIR"/* ]]; then
+  echo "Package build and payload roots directories must not overlap: $BUILD_DIR ; $ROOTS_DIR" >&2
+  exit 2
+fi
 SCRIPTS_DIR="$BUILD_DIR/scripts"
 DIST_FILE="$BUILD_DIR/distribution.xml"
 UPDATE_DIST_FILE="$BUILD_DIR/update-distribution.xml"
 SOURCE_COMPONENTS_PLIST="$BUILD_DIR/source-components.plist"
-SOURCE_STAGE_DIR="$ROOTS_DIR/source/Library/Application Support/token-workshed-nextcore/source"
 
 rm -rf "$BUILD_DIR"
-mkdir -p "$COMP_DIR" "$ROOTS_DIR" "$SCRIPTS_DIR/runtime" "$SCRIPTS_DIR/ui" "$SCRIPTS_DIR/source"
+mkdir -p "$BUILD_DIR" "$COMP_DIR" "$SCRIPTS_DIR/runtime" "$SCRIPTS_DIR/ui" "$SCRIPTS_DIR/source" "$PKG_OUTPUT_DIR"
+
+STAGE_MOUNTED=0
+cleanup_stage() {
+  if [[ "$STAGE_MOUNTED" == "1" ]]; then
+    /usr/bin/hdiutil detach "$ROOTS_DIR" >/dev/null 2>&1 \
+      || /usr/bin/hdiutil detach -force "$ROOTS_DIR" >/dev/null 2>&1 \
+      || true
+  fi
+}
+trap cleanup_stage EXIT
+
+case "$PACKAGE_STAGE_FS" in
+  fat)
+    if [[ "$ROOTS_DIR" != "$BUILD_DIR/pkgroots" ]]; then
+      echo "The disposable FAT stage uses the default pkgroots mount path; do not set TOKEN_WORKSHED_PKG_ROOTS_DIR." >&2
+      exit 2
+    fi
+    mkdir -p "$ROOTS_DIR"
+    STAGE_IMAGE="$BUILD_DIR/pkgroots.sparseimage"
+    /usr/bin/hdiutil create -quiet -size 8g -type SPARSE -fs "MS-DOS FAT32" \
+      -volname TokenWorkshedStage "$STAGE_IMAGE"
+    /usr/bin/hdiutil attach -quiet -nobrowse -owners on -mountpoint "$ROOTS_DIR" "$STAGE_IMAGE"
+    STAGE_MOUNTED=1
+    ROOTS_FS_TYPE="$(filesystem_type "$ROOTS_DIR")"
+    if [[ "$ROOTS_FS_TYPE" != "msdos" ]]; then
+      echo "Expected a FAT32 disposable package stage, got $ROOTS_FS_TYPE." >&2
+      exit 2
+    fi
+    ;;
+  apfs)
+    if [[ "$ROOTS_DIR" != "$BUILD_DIR/pkgroots" ]]; then
+      rm -rf "$ROOTS_DIR"
+    else
+      mkdir -p "$ROOTS_DIR"
+    fi
+    ROOTS_FS_TYPE="$(filesystem_type "$(dirname "$ROOTS_DIR")")"
+    case "$ROOTS_FS_TYPE" in
+      msdos|exfat|ntfs|smbfs)
+        echo "APFS package staging requested but $ROOTS_DIR is on unsupported filesystem $ROOTS_FS_TYPE." >&2
+        exit 2
+        ;;
+    esac
+    ;;
+  *)
+    echo "TOKEN_WORKSHED_PKG_STAGE_FS must be apfs or fat." >&2
+    exit 2
+    ;;
+esac
+
+SOURCE_STAGE_DIR="$ROOTS_DIR/source/Library/Application Support/token-workshed-0.3.0/source"
+
+strip_staging_metadata() {
+  local root="$1"
+  local path remaining=""
+
+  # The FAT stage drops OS-managed provenance attributes. The signed app has
+  # only Mach-O executables; no executable shell scripts rely on xattr seals.
+  find "$root" -type f -name '._*' -delete
+  if [[ "$ROOTS_FS_TYPE" == "msdos" ]]; then
+    if find "$root" -type f -name '._*' -print -quit | grep -q .; then
+      echo "AppleDouble sidecars remain in the FAT package stage: $root" >&2
+      return 1
+    fi
+    return 0
+  fi
+  while IFS= read -r -d '' path; do
+    # provenance sidecars are build-environment noise. Preserve the
+    # com.apple.cs.* attributes: signed shell-script helpers store their
+    # signature there, and stripping them invalidates the app bundle.
+    /usr/bin/xattr -d com.apple.provenance "$path" >/dev/null 2>&1 || true
+    local attributes
+    attributes="$(/usr/bin/xattr -l "$path" 2>/dev/null | /usr/bin/awk -F': ' '{print $1}')"
+    if [[ -n "$attributes" ]]; then
+      while IFS= read -r attribute; do
+        case "$attribute" in
+          com.apple.cs.CodeDirectory|com.apple.cs.CodeRequirements|com.apple.cs.CodeSignature)
+            ;;
+          *)
+            remaining="$path ($attribute)"
+            break
+            ;;
+        esac
+      done <<< "$attributes"
+    fi
+    if [[ -n "$remaining" ]]; then break; fi
+  done < <(find "$root" -mindepth 1 \( -type f -o -type d \) -print0)
+
+  if [[ -n "$remaining" ]]; then
+    echo "Error: unapproved extended metadata remains in package staging: $remaining" >&2
+    return 1
+  fi
+  find "$root" -type f -name '._*' -delete
+}
 
 cat >"$SCRIPTS_DIR/runtime/postinstall" <<POSTINSTALL
 #!/bin/bash
 set -euo pipefail
 
-APP_SUPPORT_DIR="/Library/Application Support/token-workshed-nextcore"
+APP_SUPPORT_DIR="/Library/Application Support/token-workshed-0.3.0"
 RUNTIME_DIR="\$APP_SUPPORT_DIR/runtime"
 VENV_DIR="\$RUNTIME_DIR/.venv"
 RUNTIME_VERSION="$RUNTIME_VERSION"
@@ -65,7 +191,7 @@ APP_VERSION="$VERSION"
 PYTHON_BOOTSTRAP_VERSION="$PYTHON_BOOTSTRAP_VERSION"
 PYTHON_BOOTSTRAP_SHA256="$PYTHON_BOOTSTRAP_SHA256"
 PYTHON_PKG_URL="$PYTHON_PKG_URL"
-LOG_FILE="/var/log/token-workshed-nextcore-install.log"
+LOG_FILE="/var/log/token-workshed-0.3.0-install.log"
 
 mkdir -p "\$APP_SUPPORT_DIR"
 touch "\$LOG_FILE"
@@ -193,7 +319,7 @@ if installed != "$RUNTIME_VERSION":
 PY
 "\$VENV_DIR/bin/python3" -m pip install --retries 6 --timeout 120 "\$APP_SUPPORT_DIR/source[ide]"
 mkdir -p /usr/local/bin
-ln -sf "\$VENV_DIR/bin/token-workshed-nextcore" /usr/local/bin/token-workshed-nextcore
+ln -sf "\$VENV_DIR/bin/token-workshed" /usr/local/bin/token-workshed-0.3.0
 cat >"\$APP_SUPPORT_DIR/runtime-info.txt" <<INFO
 sglang=\$RUNTIME_VERSION
 sglang_commit=\$SGLANG_COMMIT
@@ -209,43 +335,32 @@ cat >"$SCRIPTS_DIR/ui/postinstall" <<'UI_POSTINSTALL'
 #!/bin/bash
 set -euo pipefail
 
-OLD_APP="/Applications/token-workshed NextCore.app"
-NEW_APP="/Applications/nextcore.app"
-BACKUP_ROOT="/Library/Application Support/token-workshed-nextcore/backups"
-
-if [[ -d "$OLD_APP" && -d "$NEW_APP" ]]; then
-  if /usr/bin/pgrep -f '/Applications/token-workshed NextCore\.app/Contents/MacOS/nextcore' >/dev/null 2>&1; then
-    echo "The previous NextCore app is running; keeping its bundle until it quits."
-    exit 0
-  fi
-
-  mkdir -p "$BACKUP_ROOT"
-  backup="$BACKUP_ROOT/token-workshed NextCore.app.pre-nextcore-bundle-path.$(/bin/date +%Y%m%d-%H%M%S).zip"
-  if [[ -e "$backup" ]]; then
-    backup="$BACKUP_ROOT/token-workshed NextCore.app.pre-nextcore-bundle-path.$(/bin/date +%s).zip"
-  fi
-  /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$OLD_APP" "$backup"
-  /usr/bin/unzip -tq "$backup" >/dev/null
-  /bin/rm -rf "$OLD_APP"
-fi
+# Version 0.3.0 installs beside the earlier Token Workshed release and never removes it.
+APP_PATH="/Applications/Token Workshed 0.3.0.app"
+/usr/bin/codesign --verify --deep --strict "$APP_PATH"
 UI_POSTINSTALL
 chmod +x "$SCRIPTS_DIR/ui/postinstall"
 
 pkgbuild \
   --nopayload \
   --scripts "$SCRIPTS_DIR/runtime" \
-  --identifier "com.taylorhe.tokenworkshed.nextcore.runtime" \
+  --identifier "com.taylorhe.tokenworkshed.workshed030.runtime" \
   --version "$VERSION" \
   --install-location "/" \
   "$COMP_DIR/token-workshed-runtime.pkg"
 
 mkdir -p "$ROOTS_DIR/ui/Applications"
-cp -R "$APP_PATH" "$ROOTS_DIR/ui/Applications/"
+/bin/cp -R -p "$APP_PATH" "$ROOTS_DIR/ui/Applications/"
+# Strip removable build metadata on the disposable UI staging copy. Keep the
+# script helper signature xattrs and fail closed if the host retains other
+# attributes that would become AppleDouble payload entries.
+strip_staging_metadata "$ROOTS_DIR/ui"
+/usr/bin/codesign --verify --deep --strict "$ROOTS_DIR/ui/Applications/$APP_NAME"
 
 pkgbuild \
   --root "$ROOTS_DIR/ui" \
   --scripts "$SCRIPTS_DIR/ui" \
-  --identifier "com.taylorhe.tokenworkshed.nextcore.ui" \
+  --identifier "com.taylorhe.tokenworkshed.workshed030.ui" \
   --version "$VERSION" \
   --install-location "/" \
   "$COMP_DIR/token-workshed-ui.pkg"
@@ -257,7 +372,7 @@ fi
 
 mkdir -p "$SOURCE_STAGE_DIR"
 
-rsync -a \
+COPYFILE_DISABLE=1 rsync -a \
   --exclude "/.git" \
   --exclude "/.venv/" \
   --exclude "/venv/" \
@@ -276,8 +391,8 @@ rsync -a \
   --exclude "/RELEASE_NOTES_v0.2.0.md" \
   --exclude "/RELEASE_NOTES_NEXTCORE.md" \
   --include "/docs/" \
-  --include "/docs/nextcore/" \
-  --include "/docs/nextcore/***" \
+  --include "/docs/0.3.0/" \
+  --include "/docs/0.3.0/***" \
   --exclude "/docs/**" \
   --exclude "/.openclaw/" \
   --exclude "/.codex/" \
@@ -308,8 +423,13 @@ rsync -a \
   --exclude "**/.env.*" \
   --exclude "**/*.log" \
   --exclude "**/.DS_Store" \
+  --exclude "._*" \
+  --exclude "**/._*" \
+  --exclude "**/__MACOSX/" \
   --exclude "/build/" \
   --exclude "/dist/" \
+  --exclude "/release-candidate/" \
+  --exclude "/testdist*/" \
   --exclude "/native-ui/target/" \
   --exclude "/native-ui/vendor/" \
   --exclude "/native-ui/baseline-screenshots/" \
@@ -332,6 +452,11 @@ rsync -a \
   "$ROOT_DIR/" \
   "$SOURCE_STAGE_DIR/"
 
+# pkgbuild can serialize macOS resource-fork metadata as AppleDouble files.
+# Strip metadata from this disposable staging copy, never from the checkout or
+# signed app bundle. This fails if attributes remain on actual payload files.
+strip_staging_metadata "$SOURCE_STAGE_DIR"
+
 # Fail closed if a future integration adds runtime state outside the filters
 # above. Source installers must never contain credentials, browser sessions,
 # local databases, virtual environments, or generated bytecode.
@@ -348,6 +473,7 @@ SENSITIVE_PAYLOAD_PATH="$(find "$SOURCE_STAGE_DIR" \
     -o -name ".ssh" \
     -o -name ".gnupg" -o \
     -name "node_modules" \
+    -o -name "__MACOSX" \
   \) -o -type f \( \
     -name ".env" -o \
     -name ".env.*" ! -name ".env.example" -o \
@@ -358,6 +484,7 @@ SENSITIVE_PAYLOAD_PATH="$(find "$SOURCE_STAGE_DIR" \
     -name "id_ed25519" -o \
     -name "*.pem" -o \
     -name "*.p12" \
+    -o -name "._*" \
   \) \) -print -quit)"
 if [[ -n "$SENSITIVE_PAYLOAD_PATH" ]]; then
   echo "Error: sensitive or generated payload escaped source staging filters:"
@@ -375,7 +502,7 @@ cat >"$SCRIPTS_DIR/source/postinstall" <<'SOURCE_POSTINSTALL'
 #!/bin/bash
 set -euo pipefail
 
-APP_SUPPORT_DIR="/Library/Application Support/token-workshed-nextcore"
+APP_SUPPORT_DIR="/Library/Application Support/token-workshed-0.3.0"
 SOURCE_DIR="$APP_SUPPORT_DIR/source"
 
 # Remove generated copies and code left by older Agent Profile releases.
@@ -404,18 +531,18 @@ SOURCE_POSTINSTALL
 chmod +x "$SCRIPTS_DIR/source/postinstall"
 
 pkgbuild \
-  --root "$ROOTS_DIR/source" \
+  --root "$SOURCE_STAGE_DIR" \
   --scripts "$SCRIPTS_DIR/source" \
   --component-plist "$SOURCE_COMPONENTS_PLIST" \
-  --identifier "com.taylorhe.tokenworkshed.nextcore.source" \
+  --identifier "com.taylorhe.tokenworkshed.workshed030.source" \
   --version "$VERSION" \
-  --install-location "/" \
+  --install-location "/Library/Application Support/token-workshed-0.3.0/source" \
   "$COMP_DIR/token-workshed-source.pkg"
 
 cat >"$DIST_FILE" <<DISTXML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>token-workshed NextCore Installer</title>
+  <title>Token Workshed 0.3.0 Installer</title>
   <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
   <options customize="never" require-scripts="true" hostArchitectures="arm64"/>
   <allowed-os-versions><os-version min="14.0"/></allowed-os-versions>
@@ -424,18 +551,18 @@ cat >"$DIST_FILE" <<DISTXML
     <line choice="runtime"/>
     <line choice="ui"/>
   </choices-outline>
-  <choice id="runtime" title="token-workshed NextCore SGLang Runtime" description="Install the pinned SGLang runtime into its dedicated virtual environment.">
-    <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.runtime"/>
+  <choice id="runtime" title="Token Workshed 0.3.0 SGLang Runtime" description="Install the pinned SGLang runtime into its dedicated virtual environment.">
+    <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.runtime"/>
   </choice>
-  <choice id="ui" title="token-workshed NextCore" description="Install the token-workshed NextCore app into /Applications/nextcore.app.">
-    <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.ui"/>
+  <choice id="ui" title="Token Workshed 0.3.0" description="Install the app into /Applications/Token Workshed 0.3.0.app.">
+    <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.ui"/>
   </choice>
-  <choice id="source" title="token-workshed NextCore Source Bundle" description="Install the source and integrations into /Library/Application Support/token-workshed-nextcore/source.">
-    <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.source"/>
+  <choice id="source" title="Token Workshed 0.3.0 Source Bundle" description="Install the source and integrations into /Library/Application Support/token-workshed-0.3.0/source.">
+    <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.source"/>
   </choice>
-  <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.runtime" version="$VERSION" onConclusion="none">token-workshed-runtime.pkg</pkg-ref>
-  <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.ui" version="$VERSION" onConclusion="none">token-workshed-ui.pkg</pkg-ref>
-  <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.source" version="$VERSION" onConclusion="none">token-workshed-source.pkg</pkg-ref>
+  <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.runtime" version="$VERSION" onConclusion="none">token-workshed-runtime.pkg</pkg-ref>
+  <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.ui" version="$VERSION" onConclusion="none">token-workshed-ui.pkg</pkg-ref>
+  <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.source" version="$VERSION" onConclusion="none">token-workshed-source.pkg</pkg-ref>
 </installer-gui-script>
 DISTXML
 
@@ -444,12 +571,54 @@ productbuild \
   --package-path "$COMP_DIR" \
   "$OUT_PKG"
 
+validate_component_payload() {
+  local package="$1"
+  local component="$2"
+  local payload_paths unexpected_paths
+  payload_paths="$(/usr/sbin/pkgutil --payload-files "$package")"
+  unexpected_paths="$(printf '%s\n' "$payload_paths" | /usr/bin/awk -v component="$component" '
+    /(^|\/)(\.DS_Store|__MACOSX)(\/|$)/ { print; bad = 1; next }
+    /(^|\/)\._/ { print; bad = 1 }
+    END { exit bad }
+  ' || true)"
+  if [[ -n "$unexpected_paths" ]]; then
+    echo "Error: unexpected generated metadata is present in $component component payload: $package" >&2
+    echo "$unexpected_paths" >&2
+    return 1
+  fi
+}
+
+validate_product_payload() {
+  local package="$1"
+  local payload_paths unexpected_paths actual_sidecars
+  payload_paths="$(/usr/sbin/pkgutil --payload-files "$package")"
+  unexpected_paths="$(printf '%s\n' "$payload_paths" | /usr/bin/awk '
+    /(^|\/)(\.DS_Store|__MACOSX)(\/|$)/ { print; bad = 1 }
+    END { exit bad }
+  ' || true)"
+  if [[ -n "$unexpected_paths" ]]; then
+    echo "Error: forbidden generated metadata is present in product payload: $package" >&2
+    echo "$unexpected_paths" >&2
+    return 1
+  fi
+  actual_sidecars="$(printf '%s\n' "$payload_paths" | /usr/bin/awk '/(^|\/)\._/ { count++ } END { print count + 0 }')"
+  if [[ "$actual_sidecars" -gt 0 ]]; then
+    echo "Error: product contains $actual_sidecars AppleDouble payload entries." >&2
+    return 1
+  fi
+}
+
+validate_component_payload "$COMP_DIR/token-workshed-runtime.pkg" "runtime"
+validate_component_payload "$COMP_DIR/token-workshed-ui.pkg" "ui"
+validate_component_payload "$COMP_DIR/token-workshed-source.pkg" "source"
+validate_product_payload "$OUT_PKG"
+
 echo "Built installer: $OUT_PKG"
 
 cat >"$UPDATE_DIST_FILE" <<UPDATE_DISTXML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>token-workshed NextCore Update</title>
+  <title>Token Workshed 0.3.0 Update</title>
   <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
   <options customize="never" require-scripts="true" hostArchitectures="arm64"/>
   <allowed-os-versions><os-version min="14.0"/></allowed-os-versions>
@@ -457,14 +626,14 @@ cat >"$UPDATE_DIST_FILE" <<UPDATE_DISTXML
     <line choice="source"/>
     <line choice="ui"/>
   </choices-outline>
-  <choice id="ui" title="token-workshed NextCore" description="Update the NextCore app in /Applications/nextcore.app.">
-    <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.ui"/>
+  <choice id="ui" title="Token Workshed 0.3.0" description="Update the app in /Applications/Token Workshed 0.3.0.app.">
+    <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.ui"/>
   </choice>
-  <choice id="source" title="token-workshed NextCore Source" description="Update the app source in /Library/Application Support/token-workshed-nextcore/source.">
-    <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.source"/>
+  <choice id="source" title="Token Workshed 0.3.0 Source" description="Update the app source in /Library/Application Support/token-workshed-0.3.0/source.">
+    <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.source"/>
   </choice>
-  <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.ui" version="$VERSION" onConclusion="none">token-workshed-ui.pkg</pkg-ref>
-  <pkg-ref id="com.taylorhe.tokenworkshed.nextcore.source" version="$VERSION" onConclusion="none">token-workshed-source.pkg</pkg-ref>
+  <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.ui" version="$VERSION" onConclusion="none">token-workshed-ui.pkg</pkg-ref>
+  <pkg-ref id="com.taylorhe.tokenworkshed.workshed030.source" version="$VERSION" onConclusion="none">token-workshed-source.pkg</pkg-ref>
 </installer-gui-script>
 UPDATE_DISTXML
 
@@ -472,5 +641,7 @@ productbuild \
   --distribution "$UPDATE_DIST_FILE" \
   --package-path "$COMP_DIR" \
   "$UPDATE_OUT_PKG"
+
+validate_product_payload "$UPDATE_OUT_PKG"
 
 echo "Built UI/source update package (does not reinstall SGLang Runtime): $UPDATE_OUT_PKG"

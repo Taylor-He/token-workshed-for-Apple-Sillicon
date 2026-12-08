@@ -51,7 +51,7 @@ class ReasoningParser(ABC):
         Initialize parser with optional tokenizer.
 
         Args:
-            tokenizer: Optional tokenizer for token-based response parsing. For NextCore,
+            tokenizer: Optional tokenizer for token-based response parsing. For Token Workshed 0.3.0,
                       text-based parsing is sufficient, so this is optional.
         """
         self.tokenizer = tokenizer

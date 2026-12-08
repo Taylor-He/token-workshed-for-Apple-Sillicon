@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Abstract tool parser base class and manager for Token Workshed NextCore.
+Abstract tool parser base class and manager for Token Workshed 0.3.0.
 
 Inspired by vLLM's tool parser architecture but simplified for MLX backend.
 """

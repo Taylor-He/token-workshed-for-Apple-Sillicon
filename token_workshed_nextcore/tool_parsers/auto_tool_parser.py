@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Auto-detecting tool call parser for Token Workshed NextCore.
+Auto-detecting tool call parser for Token Workshed 0.3.0.
 
 Automatically detects and parses tool calls from various model formats.
 """

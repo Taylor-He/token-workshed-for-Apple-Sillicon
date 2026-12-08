@@ -3,10 +3,20 @@
 
 import pytest
 from transformers import AutoTokenizer
-from mlx_lm.tokenizer_utils import (
-    NaiveStreamingDetokenizer,
-    BPEStreamingDetokenizer,
-)
+from tests._mlx_import_safety import probe_mlx_import
+
+# These cases initialize a local tokenizer/model stack and must not be part of
+# the default offline release suite.
+HAS_MLX_LM, MLX_IMPORT_REASON = probe_mlx_import("mlx_lm.tokenizer_utils")
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(not HAS_MLX_LM, reason=MLX_IMPORT_REASON or "MLX-LM unavailable"),
+]
+if HAS_MLX_LM:
+    from mlx_lm.tokenizer_utils import (
+        NaiveStreamingDetokenizer,
+        BPEStreamingDetokenizer,
+    )
 
 
 class TestStreamingDetokenizer:

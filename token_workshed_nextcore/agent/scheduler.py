@@ -1,4 +1,4 @@
-"""Login-persistent, user-scoped scheduler for NextCore Agent tasks."""
+"""Login-persistent, user-scoped scheduler for Workshed-Agent tasks."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from .schedule import next_run_time
 from .store import AgentStateStore
 
 logger = logging.getLogger("token_workshed_nextcore.agent.scheduler")
-LABEL = "com.taylorhe.tokenworkshed.nextcore.agent"
+LABEL = "com.taylorhe.tokenworkshed.workshed030.agent"
 
 
 def _launch_agent_path() -> Path:
@@ -36,9 +36,9 @@ def _launch_agent_path() -> Path:
 
 def _application_runner() -> Path | None:
     helper = Path(os.environ.get("TOKEN_WORKSHED_NATIVE_UI_BIN", "")).expanduser()
-    if helper.name == "token-workshed-native-ui" and "NextCore UI.app" in str(helper):
+    if helper.name == "token-workshed-native-ui" and "Workshed UI.app" in str(helper):
         app = helper.parents[5]
-        runner = app / "Contents" / "MacOS" / "nextcore-runner"
+        runner = app / "Contents" / "MacOS" / "workshed-runner"
         if runner.exists():
             return runner
     return None
@@ -69,7 +69,7 @@ def send_scheduler_command(data_dir: Path, command: str, *, job_id: str = "", pr
             raise RuntimeError("Scheduler returned an invalid response.")
         return result
     except (OSError, ValueError, json.JSONDecodeError) as exc:
-        raise RuntimeError("The NextCore background scheduler is not available.") from exc
+        raise RuntimeError("The Workshed-Agent background scheduler is not available.") from exc
     finally:
         client.close()
 
@@ -77,7 +77,7 @@ def send_scheduler_command(data_dir: Path, command: str, *, job_id: str = "", pr
 def install_launch_agent(data_dir: Path) -> dict[str, str]:
     """Install/reload the per-user scheduler LaunchAgent."""
     if sys.platform != "darwin":
-        raise RuntimeError("NextCore scheduled background tasks require macOS.")
+        raise RuntimeError("Workshed-Agent scheduled background tasks require macOS.")
     data_dir = Path(data_dir).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
     path = _launch_agent_path()
@@ -85,7 +85,7 @@ def install_launch_agent(data_dir: Path) -> dict[str, str]:
     runner = _application_runner()
     if runner:
         program = ["/bin/bash", str(runner), "--agent-scheduler", "--data-dir", str(data_dir)]
-        environment = {"TOKEN_WORKSHED_APP_BUNDLE_ID": os.environ.get("TOKEN_WORKSHED_APP_BUNDLE_ID", "com.taylorhe.tokenworkshed.nextcore"), "TOKEN_WORKSHED_AGENT_DATA_DIR": str(data_dir)}
+        environment = {"TOKEN_WORKSHED_APP_BUNDLE_ID": os.environ.get("TOKEN_WORKSHED_APP_BUNDLE_ID", "com.taylorhe.tokenworkshed.workshed030"), "TOKEN_WORKSHED_AGENT_DATA_DIR": str(data_dir)}
     else:
         program = [sys.executable, "-m", "token_workshed_nextcore.agent.scheduler", "--data-dir", str(data_dir)]
         source_root = str(Path(__file__).resolve().parents[2])
@@ -190,9 +190,9 @@ class AgentScheduler:
                 pass
         ipc = _PrivateUnixServer(str(self.socket_path), _PrivateSocketHandler, self)
         os.chmod(self.socket_path, 0o600)
-        ipc_thread = threading.Thread(target=ipc.serve_forever, name="nextcore-scheduler-ipc", daemon=True)
+        ipc_thread = threading.Thread(target=ipc.serve_forever, name="workshed-agent-scheduler-ipc", daemon=True)
         ipc_thread.start()
-        logger.info("NextCore Agent scheduler started")
+        logger.info("Workshed-Agent scheduler started")
         try:
             while not self.stop_event.wait(15):
                 self.run_due_jobs()
@@ -270,7 +270,7 @@ class AgentScheduler:
                     payload = response.json()
                 except (requests.RequestException, ValueError) as exc:
                     raise RuntimeError(
-                        "The scheduled SGLang port is already occupied by a service that NextCore cannot identify; no second server was started."
+                        "The scheduled SGLang port is already occupied by a service that Token Workshed 0.3.0 cannot identify; no second server was started."
                     ) from exc
                 models = payload.get("data") if isinstance(payload, dict) else None
                 served = [
@@ -280,11 +280,11 @@ class AgentScheduler:
                 ]
                 if served:
                     raise RuntimeError(
-                        "The local SGLang endpoint is serving a different model; NextCore left that service running. "
+                        "The local SGLang endpoint is serving a different model; Token Workshed 0.3.0 left that service running. "
                         f"Expected {job['model_id']!s}; found {', '.join(served[:3])}."
                     )
                 raise RuntimeError(
-                    "The scheduled SGLang port is occupied but has not reported a ready model; NextCore left it untouched."
+                    "The scheduled SGLang port is occupied but has not reported a ready model; Token Workshed 0.3.0 left it untouched."
                 )
             log_path = self.data_dir / "agent" / "scheduled-sglang.log"
             log_handle = log_path.open("ab")
@@ -412,8 +412,8 @@ class AgentScheduler:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NextCore private Agent scheduler")
-    default_dir = os.environ.get("TOKEN_WORKSHED_AGENT_DATA_DIR") or str(Path.home() / "Library/Application Support/token-workshed-nextcore")
+    parser = argparse.ArgumentParser(description="Token Workshed 0.3.0 private Agent scheduler")
+    default_dir = os.environ.get("TOKEN_WORKSHED_AGENT_DATA_DIR") or str(Path.home() / "Library/Application Support/token-workshed-0.3.0")
     parser.add_argument("--data-dir", type=Path, default=Path(default_dir))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

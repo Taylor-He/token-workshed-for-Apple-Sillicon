@@ -45,7 +45,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='nextcore',
+    name='workshed',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -64,16 +64,18 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='nextcore',
+    name='workshed',
 )
 app = BUNDLE(
     coll,
-    name='nextcore.app',
+    name='Token Workshed 0.3.0.app',
     icon=None,
-    bundle_identifier='com.taylorhe.tokenworkshed.nextcore',
+    bundle_identifier='com.taylorhe.tokenworkshed.workshed030',
     info_plist={
-        'CFBundleName': 'token-workshed NextCore',
-        'CFBundleDisplayName': 'token-workshed NextCore',
+        'CFBundleName': 'Token Workshed 0.3.0',
+        'CFBundleDisplayName': 'Token Workshed 0.3.0',
+        'CFBundleShortVersionString': '0.3.0',
+        'CFBundleVersion': '0.3.0',
         'LSMinimumSystemVersion': '14.0',
     },
 )

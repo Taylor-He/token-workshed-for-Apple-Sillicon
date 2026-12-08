@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Omni requires a different Torch version from the SRT MLX runtime.
-OMNI_ROOT="${TOKEN_WORKSHED_NEXTCORE_OMNI_ROOT:-$HOME/Library/Application Support/token-workshed-nextcore/omni}"
+OMNI_ROOT="${TOKEN_WORKSHED_OMNI_ROOT:-${TOKEN_WORKSHED_NEXTCORE_OMNI_ROOT:-$HOME/Library/Application Support/token-workshed-0.3.0/omni}}"
 OMNI_SOURCE="$OMNI_ROOT/sglang-omni-v0.2.0"
 SRT_SOURCE="$OMNI_ROOT/sglang-v0.5.22"
 OMNI_COMMIT="e8c635ecb9c68bcf2fbc32ceb3c40f85f3590657"

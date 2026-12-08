@@ -185,7 +185,7 @@ class ServerConnectionController:
 
     def _accept_host_key(self, target: RemoteTarget, fingerprint: str) -> str:
         if not _FINGERPRINT.fullmatch(fingerprint):
-            raise ValueError("Confirm the complete SHA-256 host-key fingerprint shown by NextCore.")
+            raise ValueError("Confirm the complete SHA-256 host-key fingerprint shown by Token Workshed 0.3.0.")
         inspected = self.inspect_host(target)
         match = next((item for item in inspected["fingerprints"] if item["fingerprint"] == fingerprint), None)
         if not match:
@@ -255,7 +255,10 @@ class ServerConnectionController:
         )
         if check.returncode == 0:
             return
-        running_bundle = str(os.environ.get("TOKEN_WORKSHED_NEXTCORE_APP_BUNDLE", "")).strip()
+        running_bundle = str(
+            os.environ.get("TOKEN_WORKSHED_APP_BUNDLE")
+            or os.environ.get("TOKEN_WORKSHED_NEXTCORE_APP_BUNDLE", "")
+        ).strip()
         bundled_robo_app = (
             Path(running_bundle).expanduser()
             / "Contents"

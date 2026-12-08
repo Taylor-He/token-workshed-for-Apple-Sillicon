@@ -1,4 +1,4 @@
-> Archived README from the Token Workshed 0.2.1 base checkout. Its runtime instructions describe vLLM-MLX and do not apply to NextCore.
+> Archived README from the Token Workshed 0.2.1 base checkout. Its runtime instructions describe vLLM-MLX and do not apply to Token Workshed 0.3.0.
 
 # Token Workshed
 
@@ -9,15 +9,15 @@ report export.
 
 ## Screenshots
 
-![Token Workshed v0.2.0 Workshed setup for ibm-granite/granite-4.0-h-350m with MLX 4-bit quantization selected](docs/promotion/media/workshed-config.png)
+![Token Workshed v0.2.0 Workshed setup for ibm-granite/granite-4.0-h-350m with MLX 4-bit quantization selected](../promotion/media/workshed-config.png)
 
 *Previous release reference · Granite 350M · MLX 4-bit · v0.2.0.*
 
-![Token Workshed v0.2.0 completed Workshed run for ibm-granite/granite-4.0-h-350m, saved to Managed Models](docs/promotion/media/workshed-result.png)
+![Token Workshed v0.2.0 completed Workshed run for ibm-granite/granite-4.0-h-350m, saved to Managed Models](../promotion/media/workshed-result.png)
 
 *Previous release reference · Granite 350M · saved to Managed Models · v0.2.0.*
 
-![Token Workshed v0.2.0 Chat with ibm-granite/granite-4.0-h-350m selected and an existing response visible](docs/promotion/media/model-chat.png)
+![Token Workshed v0.2.0 Chat with ibm-granite/granite-4.0-h-350m selected and an existing response visible](../promotion/media/model-chat.png)
 
 *Previous release reference · Workshed Chat · Granite 350M · v0.2.0.*
 
@@ -91,14 +91,14 @@ AI Assistant setup, and register the App-owned ACP Agent entry.
   are never written to the IDE workspace. Read-only policy is automatic;
   terminal, network, external writes, and side-effecting MCP calls wait for an
   App decision. The v2 bridge and security boundary are documented in
-  [`docs/IDE_BRIDGE_V2.md`](docs/IDE_BRIDGE_V2.md).
+  [`docs/IDE_BRIDGE_V2.md`](../IDE_BRIDGE_V2.md).
 
 ## OpenClaw Integration
 
 - Bundled OpenClaw source version: `2026.7.1` (tag `v2026.7.1`)
 - Bundled Hermes Agent source version: `0.18.2` (tag `v2026.7.7.2`)
 - The exact pins and runtime requirements are tracked in
-  [`integrations/COMPONENT_VERSIONS.md`](integrations/COMPONENT_VERSIONS.md).
+  [`integrations/COMPONENT_VERSIONS.md`](../../integrations/COMPONENT_VERSIONS.md).
 - Bundled source copy path:
   - `integrations/openclaw/`
 - The macOS installer includes the arm64 Node `24.15.0` runtime at

@@ -180,7 +180,7 @@ def test_remote_agent_never_misdirects_local_mac_tool_requests_to_server(tmp_pat
             "/api/chat/stream",
             headers={"X-Token-Workshed-App-Session": "native-window-session"},
             json={
-                "message": "Take one screenshot of my Mac and tell me if NextCore is open.",
+                "message": "Take one screenshot of my Mac and tell me if Token Workshed 0.3.0 is open.",
                 "model": "test-model",
                 "conversation_id": "remote-chat",
             },

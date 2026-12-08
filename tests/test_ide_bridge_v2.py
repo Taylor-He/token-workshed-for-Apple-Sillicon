@@ -55,7 +55,7 @@ def test_v2_pairing_and_direct_runner_injection_are_rejected(tmp_path, monkeypat
     with pytest.raises(IDEBridgeError) as error:
         bridge.create_pairing(_v2_pairing())
     assert error.value.status_code == 403
-    assert "NextCore chat" in error.value.message
+    assert "Workshed-Agent chat" in error.value.message
 
     with pytest.raises(TypeError):
         IDEBridge(

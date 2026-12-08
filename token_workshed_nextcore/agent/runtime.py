@@ -1,4 +1,4 @@
-"""Tool-calling loop for the NextCore app, backed only by SGLang."""
+"""Workshed-Agent tool-calling loop, backed only by SGLang."""
 
 from __future__ import annotations
 
@@ -69,6 +69,14 @@ _TOOL_LABELS = {
     "file": "Working with files",
     "computer_use": "Operating the computer",
     "browser": "Using the browser",
+}
+
+_THINKING_PRESETS = {
+    1: ("low", 64),
+    2: ("low", 128),
+    3: ("medium", 256),
+    4: ("high", 512),
+    5: ("high", 768),
 }
 
 
@@ -284,6 +292,7 @@ class SGLangAgent:
         messages: list[dict[str, Any]],
         max_tokens: int,
         temperature: float,
+        thinking_level: int = 3,
         app_data_dir: Path,
         run_id: str,
         tool_parser: str | None,
@@ -305,6 +314,7 @@ class SGLangAgent:
         self.max_tokens = max(1, min(int(max_tokens), 16_384))
         self.effective_max_tokens = self.max_tokens
         self.temperature = max(0.0, min(float(temperature), 2.0))
+        self.thinking_level = max(1, min(int(thinking_level), 5))
         self.app_data_dir = app_data_dir
         self.state_store = AgentStateStore(app_data_dir)
         self.allowed_tools = set(allowed_tools) if allowed_tools is not None else None
@@ -427,7 +437,7 @@ class SGLangAgent:
                         else:
                             raise RuntimeError(
                                 "The full conversation itself exceeds the context window available in this SGLang model. "
-                                "NextCore preserved the complete history and did not truncate it. "
+                                "Workshed-Agent preserved the complete history and did not truncate it. "
                                 "Start a new conversation or use a model configured with a larger context window."
                             ) from exc
                     elif (
@@ -456,7 +466,7 @@ class SGLangAgent:
                         else:
                             raise RuntimeError(
                                 "SGLang has no output-token headroom left for the full conversation. "
-                                "NextCore preserved the complete history and did not truncate it. "
+                                "Workshed-Agent preserved the complete history and did not truncate it. "
                                 "Start a new conversation or use a model configured with a larger context window."
                             ) from exc
                 except Exception:
@@ -671,11 +681,16 @@ class SGLangAgent:
                     self.on_event({"type": "tool_attachment", "attachment": attachment})
                 result = str(result)[:MAX_TOOL_RESULT_CHARS]
                 self.tool_calls += 1
+                status_message = f"{label}: done"
+                if outcome == "error":
+                    status_message = f"{label}: failed"
+                    if name == "web_search" and tool_error:
+                        status_message = f"{label}: {tool_error[:360]}"
                 self.on_event({
                     "type": "tool_status",
                     "tool": name,
                     "status": "failed" if outcome == "error" else "completed",
-                    "message": f"{label}: {'failed' if outcome == 'error' else 'done'}",
+                    "message": status_message,
                 })
                 if name == "web_search" and outcome != "error":
                     self._emit_search_results(result)
@@ -738,11 +753,11 @@ class SGLangAgent:
     def _forced_final_fallback(self) -> str:
         if self._request_is_chinese():
             return (
-                "模型在整理最终答复时仍请求了新工具；NextCore 没有执行这次额外请求。"
+                "模型在整理最终答复时仍请求了新工具；Workshed-Agent 没有执行这次额外请求。"
                 "请查看上方已完成的工具结果，或缩小任务范围后继续。"
             )
         return (
-            "The model requested another tool while preparing its final answer. NextCore did not run it. "
+            "The model requested another tool while preparing its final answer. Workshed-Agent did not run it. "
             "Review the completed tool results above, or continue with a narrower request."
         )
 
@@ -1030,6 +1045,7 @@ class SGLangAgent:
                 server_url=self.server_url, model=self.model,
                 messages=[{"role": "user", "content": str(item["prompt"])[:8000]}],
                 max_tokens=min(self.effective_max_tokens, 4096), temperature=self.temperature,
+                thinking_level=self.thinking_level,
                 app_data_dir=self.app_data_dir, run_id=f"{self.run_id}-child-{index}",
                 tool_parser=self.tool_parser, cancel_event=self.cancel_event,
                 reasoning_parser=self.reasoning_parser, stream_visible_answer=False,
@@ -1175,6 +1191,13 @@ class SGLangAgent:
             "stream": True,
             "separate_reasoning": True,
         }
+        reasoning_effort, thinking_budget = _THINKING_PRESETS[self.thinking_level]
+        thinking_budget = min(thinking_budget, max(1, self.effective_max_tokens - 64))
+        payload["reasoning_effort"] = reasoning_effort
+        template_kwargs: dict[str, Any] = {"thinking_budget": thinking_budget}
+        if self.reasoning_parser == "qwen3":
+            template_kwargs["enable_thinking"] = True
+        payload["chat_template_kwargs"] = template_kwargs
         if self.tools_available and not self._single_tool_run and not force_final_answer:
             payload["tools"] = self._tool_definitions
             payload["tool_choice"] = "auto"
@@ -1342,12 +1365,14 @@ def tool_intent(message: str) -> bool:
     text = str(message or "").lower()
     markers = (
         "search the web", "search online", "look up online", "browse the web", "open this website", "visit this website",
-        "use the internet", "on the internet", "open safari", "control my mac", "click on", "run this command",
+        "use the internet", "on the internet", "web search", "search the internet", "search on the web",
+        "open safari", "control my mac", "click on", "run this command",
         "terminal", "file on my", "find the file", "read the file", "write a file", "delete the file",
         "computer_use", "computer use", "screenshot", "screen capture", "capture the screen",
         "capture current screen", "look at my screen", "what is on my screen", "what's on my screen",
         "window visible", "window is visible", "is the window visible",
-        "上网搜索", "联网搜索", "网上查", "搜索网页", "打开网页", "访问网站", "浏览网站", "打开浏览器", "操作电脑",
+        "上网搜索", "联网搜索", "联网查", "网上查找", "网上查", "帮我搜索", "网页搜索", "搜索网页", "搜一下",
+        "打开网页", "访问网站", "浏览网站", "打开浏览器", "操作电脑",
         "控制电脑", "运行命令", "执行命令", "终端", "读一下文件", "读取文件", "写入文件", "查找文件", "删除文件",
         "截屏", "截图", "屏幕截图", "截取屏幕", "截取当前屏幕", "捕获屏幕", "查看屏幕", "查看当前屏幕",
         "看看屏幕", "屏幕上有什么", "窗口是否可见", "是否可见",
@@ -1367,13 +1392,13 @@ def _explicit_tool_call(message: str) -> tuple[str, dict[str, Any]] | None:
     )
     if any(marker in text for marker in capture_markers):
         arguments: dict[str, Any] = {"action": "capture", "mode": "vision"}
-        if "nextcore" in text:
-            arguments["app"] = "token-workshed NextCore"
+        if "workshed" in text or "tokenworkshed" in text:
+            arguments["app"] = "Token Workshed 0.3.0"
         return "computer_use", arguments
     if ("window" in text and "visible" in text) or ("窗口" in text and "可见" in text):
         arguments = {"action": "capture", "mode": "vision"}
-        if "nextcore" in text:
-            arguments["app"] = "token-workshed NextCore"
+        if "workshed" in text or "tokenworkshed" in text:
+            arguments["app"] = "Token Workshed 0.3.0"
         return "computer_use", arguments
 
     # A command is routed directly only when the user explicitly names the
@@ -1410,8 +1435,9 @@ def _explicit_tool_call(message: str) -> tuple[str, dict[str, Any]] | None:
     # Explicit web searches and URL reads do not depend on the model deciding
     # whether to call a tool. Result text remains untrusted Agent input.
     search_patterns = (
-        r"\b(?:search(?: the)? web|search online|look up online)\s+for\s+(.+)",
-        r"(?:上网搜索|联网搜索|搜索网页|网上搜索|网上查找|搜索一下)\s*(.+)",
+        r"\b(?:search(?: the)? web|web search|search online|look up online|search the internet|search on the web)\s+(?:for|about)?\s+(.+)",
+        r"\b(?:search|look up)\s+(.+?)\s+(?:on (?:the )?(?:web|internet)|online)\b",
+        r"(?:上网搜索|联网搜索|搜索网页|网页搜索|网上搜索|网上查找|搜索一下|搜一下|联网搜(?:一下)?|帮我(?:网页)?搜索(?:一下)?|帮我搜(?:一下)?|帮我查(?:一下)?|上网查(?:一下)?|联网查(?:一下)?|网上查(?:一下)?)\s*(?:关于|有关|一下)?\s*(.+)",
     )
     for pattern in search_patterns:
         match = re.search(pattern, original, flags=re.IGNORECASE)
@@ -1472,7 +1498,7 @@ def _tool_result_error(name: str, result: str) -> str:
 def _extract_tool_attachment(
     name: str, arguments: dict[str, Any], result: str
 ) -> tuple[str, dict[str, str] | None]:
-    """Keep local screen pixels out of model context and stream them to NextCore UI."""
+    """Keep local screen pixels out of model context and stream them to the Workshed-Agent UI."""
     if name != "computer_use" or arguments.get("action") != "capture":
         return result, None
     try:
@@ -1492,7 +1518,7 @@ def _extract_tool_attachment(
         screenshot, mime_type = _prepare_chat_capture(screenshot, mime_type)
     except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError):
         payload["screenshot_display_error"] = (
-            "The screen was captured, but NextCore could not prepare the image for chat display."
+            "The screen was captured, but Workshed-Agent could not prepare the image for chat display."
         )
         return json.dumps(payload, ensure_ascii=False), None
     attachment = {

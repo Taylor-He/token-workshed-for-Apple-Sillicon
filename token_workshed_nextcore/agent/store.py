@@ -1,4 +1,4 @@
-"""Local, versioned state for the NextCore Agent."""
+"""Local, versioned state for Workshed-Agent."""
 
 from __future__ import annotations
 
@@ -786,7 +786,7 @@ class AgentStateStore:
         memories = self.list_memories(limit=limit)
         if not memories:
             return ""
-        lines = ["Persistent notes saved in this NextCore installation:"]
+        lines = ["Persistent notes saved for Workshed-Agent:"]
         for item in memories:
             lines.append(f"- {item['title']}: {item['body']}")
         return "\n".join(lines)[:16_000]
@@ -795,7 +795,7 @@ class AgentStateStore:
         skills = self.list_skills(include_disabled=False)[:max(1, min(int(limit), 24))]
         if not skills:
             return ""
-        lines = ["Enabled NextCore Skills available for this conversation:"]
+        lines = ["Enabled Skills available to Workshed-Agent:"]
         for item in skills:
             lines.append(f"\n## {item['name']}\n{item['description']}\n{item['body']}")
         return "\n".join(lines)[:24_000]
@@ -852,7 +852,7 @@ class AgentStateStore:
             raise ValueError("A signed-in browser profile requires browser access in the scheduled task's tool scope.")
         approved_profile_ids = {item["id"] for item in self.list_browser_profiles() if item["enabled"]}
         if any(item not in approved_profile_ids for item in auth_scope["browser_profile_ids"]):
-            raise ValueError("Scheduled tasks can use only browser profiles already enabled in NextCore.")
+            raise ValueError("Scheduled tasks can use only browser profiles already enabled in Workshed-Agent.")
         now = time.time()
         job_id = job_id or uuid.uuid4().hex
         with self._connect() as db:
@@ -1113,7 +1113,7 @@ class AgentStateStore:
         profiles = [item for item in self.list_browser_profiles() if item["enabled"]]
         if not profiles:
             return ""
-        lines = ["Existing Chromium profiles explicitly enabled by the user in NextCore (use only these exact process/window pairs):"]
+        lines = ["Existing Chromium profiles explicitly enabled by the user in Workshed-Agent (use only these exact process/window pairs):"]
         for item in profiles[:8]:
             lines.append(f"- profile_id={item['id']} app={item['app_name']} pid={item['pid']} window_id={item['window_id']}")
         return "\n".join(lines)

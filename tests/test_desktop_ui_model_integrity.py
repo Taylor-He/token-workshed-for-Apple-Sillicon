@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Automatic cleanup behavior for incomplete local model snapshots."""
+"""Safe integrity reporting for incomplete local model snapshots."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from token_workshed_nextcore.desktop_ui import LocalModelServerManager
 
 
-def test_discovery_requests_automatic_integrity_cleanup(monkeypatch) -> None:
+def test_discovery_reports_integrity_without_deleting(monkeypatch) -> None:
     manager = LocalModelServerManager("python", "127.0.0.1", 8000)
     calls: list[tuple[bool, bool]] = []
 
@@ -23,17 +23,10 @@ def test_discovery_requests_automatic_integrity_cleanup(monkeypatch) -> None:
     )
 
     assert manager.discover_models() == []
-    assert calls == [(False, True)]
+    assert calls == [(False, False)]
 
 
-def test_incomplete_snapshot_is_removed_during_discovery(monkeypatch, tmp_path) -> None:
-    removed_hashes: list[str] = []
-
-    class DeleteStrategy:
-        def execute(self) -> None:
-            removed_hashes.extend(["deadbeef"])
-            cache.repos = []
-
+def test_incomplete_snapshot_is_preserved_and_not_available(monkeypatch, tmp_path) -> None:
     cache = SimpleNamespace()
     cache.repos = [
         SimpleNamespace(
@@ -49,20 +42,20 @@ def test_incomplete_snapshot_is_removed_during_discovery(monkeypatch, tmp_path) 
         )
     ]
 
-    def delete_revisions(*hashes: str) -> DeleteStrategy:
-        assert hashes == ("deadbeef",)
-        return DeleteStrategy()
+    def delete_revisions(*hashes: str):
+        raise AssertionError("Model discovery must not delete cached revisions.")
 
     cache.delete_revisions = delete_revisions
     monkeypatch.setattr("huggingface_hub.scan_cache_dir", lambda: cache)
 
     manager = LocalModelServerManager("python", "127.0.0.1", 8000)
     assert manager.discover_models() == []
-    assert removed_hashes == ["deadbeef"]
+    assert len(cache.repos) == 1
 
     report = manager.model_integrity_report()
-    assert report["removed"] == [
+    assert report["removed"] == []
+    assert report["pending"] == [
         {"repo_id": "owner/incomplete-model", "reason": "incomplete"}
     ]
-    assert report["pending"] == []
-    assert report["requires_confirmation"] is False
+    assert report["requires_confirmation"] is True
+    assert report["apply_delete"] is False

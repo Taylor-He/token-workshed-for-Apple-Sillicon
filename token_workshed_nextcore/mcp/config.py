@@ -17,12 +17,13 @@ logger = logging.getLogger(__name__)
 CONFIG_SEARCH_PATHS = [
     "./mcp.json",
     "./mcp.yaml",
-    "~/.config/token-workshed-nextcore/mcp.json",
-    "~/.config/token-workshed-nextcore/mcp.yaml",
+    "~/.config/token-workshed-0.3.0/mcp.json",
+    "~/.config/token-workshed-0.3.0/mcp.yaml",
 ]
 
 # Environment variable for config path
-CONFIG_ENV_VAR = "TOKEN_WORKSHED_NEXTCORE_MCP_CONFIG"
+CONFIG_ENV_VAR = "TOKEN_WORKSHED_MCP_CONFIG"
+LEGACY_CONFIG_ENV_VAR = "TOKEN_WORKSHED_NEXTCORE_MCP_CONFIG"
 
 
 def load_mcp_config(path: Optional[Union[str, Path]] = None) -> MCPConfig:
@@ -31,9 +32,9 @@ def load_mcp_config(path: Optional[Union[str, Path]] = None) -> MCPConfig:
 
     Search order:
     1. Explicit path argument
-    2. TOKEN_WORKSHED_NEXTCORE_MCP_CONFIG environment variable
+    2. TOKEN_WORKSHED_MCP_CONFIG environment variable (or the legacy TOKEN_WORKSHED_NEXTCORE_MCP_CONFIG name)
     3. ./mcp.json or ./mcp.yaml (current directory)
-    4. ~/.config/token-workshed-nextcore/mcp.json or mcp.yaml
+    4. ~/.config/token-workshed-0.3.0/mcp.json or mcp.yaml
 
     Args:
         path: Optional explicit path to config file
@@ -85,7 +86,7 @@ def _find_config_file(
         raise FileNotFoundError(f"MCP config file not found: {explicit_path}")
 
     # 2. Environment variable
-    env_path = os.environ.get(CONFIG_ENV_VAR)
+    env_path = os.environ.get(CONFIG_ENV_VAR) or os.environ.get(LEGACY_CONFIG_ENV_VAR)
     if env_path:
         path = Path(env_path).expanduser()
         if path.exists():

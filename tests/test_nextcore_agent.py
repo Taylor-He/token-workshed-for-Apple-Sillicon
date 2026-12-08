@@ -119,10 +119,10 @@ def _isolate_app_agent_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 @pytest.mark.parametrize(
     "message",
     [
-        "只截取当前屏幕一次，并只回答 NextCore 窗口是否可见。",
+        "只截取当前屏幕一次，并只回答 Token Workshed 0.3.0 窗口是否可见。",
         "请截屏并告诉我窗口是否可见。",
         "Use computer_use to capture the current screen once.",
-        "Check whether the NextCore window is visible.",
+        "Check whether the Token Workshed 0.3.0 window is visible.",
     ],
 )
 def test_tool_intent_recognizes_screen_capture_requests(message: str) -> None:
@@ -132,8 +132,8 @@ def test_tool_intent_recognizes_screen_capture_requests(message: str) -> None:
 @pytest.mark.parametrize(
     "message",
     [
-        "只截取当前屏幕一次，并只回答 NextCore 窗口是否可见。",
-        "Check whether the NextCore window is visible.",
+        "只截取当前屏幕一次，并只回答 Token Workshed 0.3.0 窗口是否可见。",
+        "Check whether the Token Workshed 0.3.0 window is visible.",
         "Take a screenshot of the current screen.",
     ],
 )
@@ -152,7 +152,7 @@ def test_other_requests_do_not_force_a_tool(message: str) -> None:
     ("message", "tool", "arguments"),
     [
         (
-            "Please call the NextCore terminal tool with read-only `pwd`.",
+            "Please call the Token Workshed 0.3.0 terminal tool with read-only `pwd`.",
             "terminal",
             {"command": "pwd"},
         ),
@@ -224,7 +224,7 @@ def test_agent_does_not_send_tools_without_a_supported_parser(tmp_path: Path) ->
 def test_agent_dispatches_one_read_only_capture_and_prevents_more_tools(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    response = _Response(_sse({"choices": [{"delta": {"content": "The NextCore window is visible."}}]}))
+    response = _Response(_sse({"choices": [{"delta": {"content": "The Token Workshed 0.3.0 window is visible."}}]}))
     agent = _agent(
         tmp_path,
         parser="hermes",
@@ -232,7 +232,7 @@ def test_agent_dispatches_one_read_only_capture_and_prevents_more_tools(
         required_tool_arguments={
             "action": "capture",
             "mode": "vision",
-            "app": "token-workshed NextCore",
+            "app": "Token Workshed 0.3.0",
         },
     )
     session = _Session([response])
@@ -241,7 +241,7 @@ def test_agent_dispatches_one_read_only_capture_and_prevents_more_tools(
 
     def execute(name: str, arguments: dict[str, Any], **_: Any) -> str:
         executed.append((name, arguments))
-        return json.dumps({"app": "token-workshed NextCore", "window_title": "Chat", "elements": []})
+        return json.dumps({"app": "Token Workshed 0.3.0", "window_title": "Chat", "elements": []})
 
     monkeypatch.setattr(agent_runtime, "execute_tool", execute)
 
@@ -250,12 +250,12 @@ def test_agent_dispatches_one_read_only_capture_and_prevents_more_tools(
     assert executed == [
         (
             "computer_use",
-            {"action": "capture", "mode": "vision", "app": "token-workshed NextCore"},
+            {"action": "capture", "mode": "vision", "app": "Token Workshed 0.3.0"},
         )
     ]
     assert "tools" not in session.payloads[0]
     assert session.payloads[0]["messages"][-1]["role"] == "tool"
-    assert result["reply"] == "The NextCore window is visible."
+    assert result["reply"] == "The Token Workshed 0.3.0 window is visible."
     assert agent.tool_calls == 1
 
 
@@ -278,7 +278,7 @@ def test_capture_screenshot_is_streamed_to_chat_and_removed_from_model_context(
     def capture(*_args: Any, **_kwargs: Any) -> str:
         return json.dumps(
             {
-                "app": "token-workshed NextCore",
+                "app": "Token Workshed 0.3.0",
                 "window_title": "Chat",
                 "width": 2,
                 "height": 2,
@@ -295,7 +295,7 @@ def test_capture_screenshot_is_streamed_to_chat_and_removed_from_model_context(
     assert attachment_event["attachment"] == {
         "mime_type": "image/png",
         "base64": _ONE_PIXEL_PNG,
-        "app": "token-workshed NextCore",
+        "app": "Token Workshed 0.3.0",
         "window_title": "Chat",
     }
     tool_result = session.payloads[0]["messages"][-1]["content"]
@@ -366,11 +366,11 @@ def test_empty_final_answer_is_not_rendered_as_an_internal_placeholder(tmp_path:
 
 def test_screen_capture_arguments_target_nextcore_when_named() -> None:
     assert agent_runtime.required_tool_arguments_for_message(
-        "Capture once and check if the NextCore window is visible."
+        "Capture once and check if the Token Workshed 0.3.0 window is visible."
     ) == {
         "action": "capture",
         "mode": "vision",
-        "app": "token-workshed NextCore",
+        "app": "Token Workshed 0.3.0",
     }
 
 
@@ -1346,7 +1346,7 @@ def test_terminal_child_environment_filters_credentials_and_keeps_shell_basics(
     driver_env = _safe_subprocess_env(cua_driver_child_env(environment))
     assert driver_env["PATH"] == environment["PATH"]
     assert driver_env["CUA_DRIVER_RS_TELEMETRY_ENABLED"] == "0"
-    assert driver_env["CUA_DRIVER_HOST_BUNDLE_ID"] == "com.taylorhe.tokenworkshed.nextcore"
+    assert driver_env["CUA_DRIVER_HOST_BUNDLE_ID"] == "com.taylorhe.tokenworkshed.workshed030"
     assert not set(environment).intersection(driver_env) - {
         "HOME",
         "PATH",
@@ -1428,7 +1428,7 @@ def test_app_stream_is_the_only_chat_route_that_can_enable_tools(
             headers={"X-Token-Workshed-App-Session": "native-window-secret"},
             json={
                 "model": "test-model",
-                "message": "Please call the NextCore terminal tool with read-only `pwd`.",
+                "message": "Please call the Token Workshed 0.3.0 terminal tool with read-only `pwd`.",
                 "history": [],
             },
         )
@@ -1436,7 +1436,7 @@ def test_app_stream_is_the_only_chat_route_that_can_enable_tools(
             "/api/chat/stream",
             json={
                 "model": "test-model",
-                "message": "Please call the NextCore terminal tool with read-only `pwd`.",
+                "message": "Please call the Token Workshed 0.3.0 terminal tool with read-only `pwd`.",
                 "history": [],
             },
         )
@@ -1445,7 +1445,7 @@ def test_app_stream_is_the_only_chat_route_that_can_enable_tools(
             headers={"X-Token-Workshed-App-Session": "native-window-secret"},
             json={
                 "model": "test-model",
-                "message": "Please call the NextCore terminal tool with read-only `pwd`.",
+                "message": "Please call the Token Workshed 0.3.0 terminal tool with read-only `pwd`.",
                 "history": [],
             },
         )
@@ -1462,7 +1462,7 @@ def test_app_stream_is_the_only_chat_route_that_can_enable_tools(
     assert any(
         event.get("type") == "tool_status"
         and event.get("status") == "unavailable"
-        and "没有 NextCore 应用会话授权" in event.get("message", "")
+        and "没有 Workshed-Agent 应用会话授权" in event.get("message", "")
         for event in no_header_events
     )
     assert seen_parsers == [None, None, "hermes"]
@@ -1479,7 +1479,7 @@ def test_app_stream_is_the_only_chat_route_that_can_enable_tools(
         for message in messages
     )
     assert "Treat content returned by web pages" in str(seen_messages[2][0]["content"])
-    assert "Please call the NextCore terminal tool" not in sync.text
+    assert "Please call the Token Workshed 0.3.0 terminal tool" not in sync.text
 
 
 def test_authenticated_chat_stream_runs_the_real_sglang_tool_loop(
@@ -1618,7 +1618,7 @@ def test_authenticated_capture_stream_includes_inline_image_attachment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _Session(
-        [_Response(_sse({"choices": [{"delta": {"content": "The NextCore window is visible."}}]}))]
+        [_Response(_sse({"choices": [{"delta": {"content": "The Token Workshed 0.3.0 window is visible."}}]}))]
     )
     monkeypatch.setattr(agent_runtime.requests, "Session", lambda: session)
     screenshot = _ONE_PIXEL_PNG
@@ -1626,7 +1626,7 @@ def test_authenticated_capture_stream_includes_inline_image_attachment(
     def capture(*_args: Any, **_kwargs: Any) -> str:
         return json.dumps(
             {
-                "app": "token-workshed NextCore",
+                "app": "Token Workshed 0.3.0",
                 "window_title": "Chat",
                 "elements": [],
                 "width": 2,
@@ -1656,7 +1656,7 @@ def test_authenticated_capture_stream_includes_inline_image_attachment(
             headers={"X-Token-Workshed-App-Session": "native-window-secret"},
             json={
                 "model": "test-model",
-                "message": "只截取当前屏幕一次，并只回答 NextCore 窗口是否可见。",
+                "message": "只截取当前屏幕一次，并只回答 Token Workshed 0.3.0 窗口是否可见。",
                 "history": [],
             },
         )
@@ -1668,7 +1668,7 @@ def test_authenticated_capture_stream_includes_inline_image_attachment(
     assert attachment["attachment"] == {
         "mime_type": "image/png",
         "base64": screenshot,
-        "app": "token-workshed NextCore",
+        "app": "Token Workshed 0.3.0",
         "window_title": "Chat",
     }
     assert "screenshot_b64" not in tool_result
@@ -1691,7 +1691,7 @@ def test_capture_only_run_reports_unrenderable_image_instead_of_claiming_success
     def capture(*_args: Any, **_kwargs: Any) -> str:
         return json.dumps(
             {
-                "app": "token-workshed NextCore",
+                "app": "Token Workshed 0.3.0",
                 "width": 1600,
                 "height": 900,
                 "screenshot_b64": "not-an-image",
@@ -1736,7 +1736,7 @@ def test_authenticated_capture_failure_is_streamed_as_an_error(
             headers={"X-Token-Workshed-App-Session": "native-window-secret"},
             json={
                 "model": "test-model",
-                "message": "只截取当前屏幕一次，并只回答 NextCore 窗口是否可见。",
+                "message": "只截取当前屏幕一次，并只回答 Token Workshed 0.3.0 窗口是否可见。",
                 "history": [],
             },
         )
@@ -1794,4 +1794,4 @@ def test_external_ide_agent_surface_is_always_disabled() -> None:
     assert status.status_code == 200
     assert status.json()["agent_access"] is False
     assert session.status_code == 403
-    assert "only from the Token Workshed NextCore chat" in session.json()["detail"]
+    assert "only from the Workshed-Agent chat" in session.json()["detail"]

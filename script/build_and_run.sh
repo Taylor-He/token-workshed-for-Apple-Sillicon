@@ -3,7 +3,7 @@ set -euo pipefail
 
 MODE="${1:-run}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_BUNDLE="$ROOT_DIR/dist/nextcore.app"
+APP_BUNDLE="$ROOT_DIR/dist/Token Workshed 0.3.0.app"
 NATIVE_BINARY="$ROOT_DIR/native-ui/target/release/token-workshed-native-ui"
 INITIAL_PAGE="${TOKEN_WORKSHED_INITIAL_PAGE:-chat}"
 BUILD_PROFILE="${TOKEN_WORKSHED_BUILD_PROFILE:-release}"
@@ -14,21 +14,27 @@ case "$BUILD_PROFILE" in
 esac
 
 stop_native_ui() {
-  local process_id executable
-  while read -r process_id executable; do
-    if [[ "$executable" == "$APP_BUNDLE/Contents/MacOS/token-workshed-native-ui" || "$executable" == "$NATIVE_BINARY" ]]; then
+  local process_id arguments
+  # Stop the SwiftUI parent as well as its helper and local manager; otherwise
+  # a second launch can attach to a stale API process on the same local port.
+  while read -r process_id arguments; do
+    if [[ "$arguments" == "$APP_BUNDLE/Contents/MacOS/workshed"* \
+       || "$arguments" == "$APP_BUNDLE/Contents/Helpers/Workshed UI.app/Contents/MacOS/token-workshed-native-ui"* \
+       || "$arguments" == "$NATIVE_BINARY"* \
+       || "$arguments" == "$ROOT_DIR/.venv/bin/python -m token_workshed_nextcore.desktop_ui --serve-only"* ]]; then
       kill -TERM "$process_id" >/dev/null 2>&1 || true
     fi
-  done < <(/bin/ps -axo pid=,comm=)
+  done < <(/bin/ps -axo pid=,args=)
 }
 
 bundle_native_running() {
-  local process_id executable
-  while read -r process_id executable; do
-    if [[ "$executable" == "$APP_BUNDLE/Contents/MacOS/token-workshed-native-ui" ]]; then
+  local process_id arguments
+  while read -r process_id arguments; do
+    if [[ "$arguments" == "$APP_BUNDLE/Contents/MacOS/workshed"* \
+       || "$arguments" == "$APP_BUNDLE/Contents/Helpers/Workshed UI.app/Contents/MacOS/token-workshed-native-ui"* ]]; then
       return 0
     fi
-  done < <(/bin/ps -axo pid=,comm=)
+  done < <(/bin/ps -axo pid=,args=)
   return 1
 }
 
@@ -38,8 +44,9 @@ build() {
   else
     (cd "$ROOT_DIR/native-ui" && cargo build --release --offline --locked)
   fi
-  TOKEN_WORKSHED_APP_BUNDLE_ID="${TOKEN_WORKSHED_APP_BUNDLE_ID:-com.taylorhe.tokenworkshed.nextcore}" \
-    TOKEN_WORKSHED_IDE_BUNDLE_ID="${TOKEN_WORKSHED_IDE_BUNDLE_ID:-com.taylorhe.tokenworkshed.nextcore.ide}" \
+  TOKEN_WORKSHED_APP_BUNDLE_ID="${TOKEN_WORKSHED_APP_BUNDLE_ID:-com.taylorhe.tokenworkshed.workshed030}" \
+    TOKEN_WORKSHED_IDE_BUNDLE_ID="${TOKEN_WORKSHED_IDE_BUNDLE_ID:-com.taylorhe.tokenworkshed.workshed030.ide}" \
+    TOKEN_WORKSHED_APP_BUILD_KIND=development \
     TOKEN_WORKSHED_NATIVE_UI_SOURCE_BIN="$NATIVE_BINARY" \
     bash "$ROOT_DIR/scripts/build_macos_app_bundle.sh"
 }

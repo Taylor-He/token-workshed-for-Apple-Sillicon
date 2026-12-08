@@ -3,7 +3,7 @@
 
 JetBrains receives only this process command. It never receives the App's
 MCP server configuration or credentials. The gateway advertises no tools and
-rejects calls; built-in Agent tools are available only in NextCore chat.
+rejects calls; built-in Agent tools are available only in Workshed-Agent chat.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ class MCPServer:
                             "title": "Token Workshed MCP",
                             "version": "1.0",
                         },
-                        "instructions": "No Agent tools are exposed to MCP clients. Use Token Workshed NextCore chat for Agent tasks.",
+                        "instructions": "No Agent tools are exposed to MCP clients. Use Workshed-Agent chat for Agent tasks.",
                     },
                 )
             elif method == "ping":

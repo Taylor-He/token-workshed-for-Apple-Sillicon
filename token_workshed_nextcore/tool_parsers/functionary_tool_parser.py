@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Functionary tool call parser for Token Workshed NextCore.
+Functionary tool call parser for Token Workshed 0.3.0.
 
 Handles MeetKai Functionary models' tool calling format.
 Similar to OpenAI function calling with JSON arguments.

@@ -104,6 +104,7 @@ pub enum Page {
     Chat,
     Models,
     Workshed,
+    Crew,
     Runtime,
     Logs,
     Community,
@@ -112,10 +113,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Chat,
         Self::Models,
         Self::Workshed,
+        Self::Crew,
         Self::Runtime,
         Self::Logs,
         Self::Community,
@@ -125,9 +127,10 @@ impl Page {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Chat => "Chat",
+            Self::Chat => "Workshed-Agent",
             Self::Models => "Model Settings",
             Self::Workshed => "Workshed",
+            Self::Crew => "Workshed Crew",
             Self::Runtime => "Runtime & Agent",
             Self::Logs => "Terminal",
             Self::Community => "Community",
@@ -140,6 +143,7 @@ impl Page {
         match value.trim().to_ascii_lowercase().as_str() {
             "models" | "model" | "model-settings" => Self::Models,
             "workshed" | "workshop" | "quantize" | "quantization" => Self::Workshed,
+            "crew" | "workshed-crew" => Self::Crew,
             "server" | "server-settings" | "agent" | "runtime" | "runtime-agent" => Self::Runtime,
             "logs" | "log" => Self::Logs,
             // Keep old launch arguments working after the prompt page was

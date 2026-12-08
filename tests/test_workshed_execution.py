@@ -352,6 +352,6 @@ def test_legacy_training_work_order_fails_preflight_before_execution(
     assert service.list_runs() == []
     assert calls == []
 
-    with pytest.raises(RuntimeError, match="removed in SGLang-only NextCore"):
+    with pytest.raises(RuntimeError, match="removed in Token Workshed 0.3.0"):
         service._execute_step("guard-check", {"type_id": "train_sft"}, tmp_path)
     assert calls == []

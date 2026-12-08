@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -41,7 +42,7 @@ _MAX_NESTING = 8
 _REPEAT_LIMIT = 100
 _RETRY_LIMIT = 5
 _WORK_ORDER_SCHEMA_VERSION = 2
-_BLOCK_DEFINITION_VERSION = 3
+_BLOCK_DEFINITION_VERSION = 4
 _SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
 _BINDING_KINDS = {"literal", "auto", "inherited"}
 _PARAM_ORIGINS = {
@@ -67,7 +68,6 @@ _RETIRED_WORK_ORDER_BLOCKS = {
     "train_full",
     "train_dpo",
     "fuse_adapter",
-    "quantize_mlx",
     "response_distill",
     "logits_distill",
 }
@@ -178,7 +178,7 @@ class WorkshedService:
         default = (
             Path(configured).expanduser()
             if configured
-            else Path.home() / "Library" / "Application Support" / "token-workshed-nextcore" / "workshed"
+            else Path.home() / "Library" / "Application Support" / "token-workshed-0.3.0" / "workshed"
         )
         self.root = Path(root or default).expanduser().resolve()
         self.work_orders_path = self.root / "work-orders.json"
@@ -257,6 +257,7 @@ class WorkshedService:
                     for key, value in raw_artifacts.get("artifacts", raw_artifacts).items()
                     if isinstance(value, dict)
                 }
+            self._import_legacy_registered_models_locked()
             for run in self._runs.values():
                 if run.get("status") in _ACTIVE_RUNS:
                     run["status"] = "interrupted"
@@ -264,6 +265,84 @@ class WorkshedService:
                     run["message"] = "Manager restarted before the local step completed."
                     run["updated_at"] = _iso()
             self._persist_locked()
+
+    @staticmethod
+    def _legacy_artifacts_root() -> Path:
+        return (
+            Path.home()
+            / "Library"
+            / "Application Support"
+            / "token-workshed-nextcore"
+            / "workshed"
+            / "artifacts"
+        ).resolve()
+
+    @staticmethod
+    def _is_model_checkpoint(path: Path) -> bool:
+        if not path.is_dir() or not (path / "config.json").is_file():
+            return False
+        has_tokenizer = any(
+            (path / name).is_file()
+            for name in (
+                "tokenizer.json",
+                "tokenizer.model",
+                "tokenizer_config.json",
+                "vocab.json",
+                "spiece.model",
+            )
+        )
+        has_weights = any(
+            child.is_file()
+            and child.name.lower().endswith((".safetensors", ".bin", ".gguf"))
+            for child in path.iterdir()
+        )
+        return has_tokenizer and has_weights
+
+    def _is_legacy_model_path(self, path: Path) -> bool:
+        try:
+            resolved = path.expanduser().resolve(strict=True)
+            legacy_root = self._legacy_artifacts_root()
+            return (
+                legacy_root in resolved.parents
+                and self._is_model_checkpoint(resolved)
+            )
+        except (OSError, RuntimeError):
+            return False
+
+    def _import_legacy_registered_models_locked(self) -> None:
+        """Expose verified NextCore model artifacts without moving their files."""
+        legacy_store = self._legacy_artifacts_root().parent / "artifacts.json"
+        payload = self._read_json(legacy_store, {})
+        source = payload.get("artifacts", payload) if isinstance(payload, dict) else {}
+        if not isinstance(source, dict):
+            return
+
+        for key, value in source.items():
+            if not isinstance(value, dict):
+                continue
+            model_id = str(value.get("id") or key).strip()
+            if (
+                not model_id.startswith("workshed/")
+                or model_id in self._artifacts
+                or value.get("kind") != "model"
+                or value.get("registered") is not True
+                or value.get("deleted") is True
+            ):
+                continue
+            legacy_path = Path(str(value.get("path", "")).strip()).expanduser()
+            if not self._is_legacy_model_path(legacy_path):
+                continue
+            imported = deepcopy(value)
+            imported.update(
+                {
+                    "id": model_id,
+                    "path": str(legacy_path.resolve()),
+                    "legacy_imported": True,
+                    "legacy_source": str(legacy_store),
+                    "imported_from": "token-workshed-nextcore",
+                }
+            )
+            self._artifacts[model_id] = imported
 
     def _persist_locked(self) -> None:
         self._write_json_atomic(self.work_orders_path, {"version": 2, "work_orders": self._work_orders})
@@ -413,6 +492,8 @@ class WorkshedService:
         return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def _builtin_supported(self, type_id: str) -> bool:
+        if type_id in {"quantize_mlx", "mlx_smoke_test"}:
+            return self._mlx_runtime_supported()
         return type_id in {
             "load_model",
             "load_dataset",
@@ -424,6 +505,17 @@ class WorkshedService:
             "export_report",
             "register_model",
         }
+
+    @staticmethod
+    def _mlx_runtime_supported() -> bool:
+        """Check package/platform availability without initializing Metal."""
+
+        if sys.platform != "darwin" or os.uname().machine.lower() not in {"arm64", "aarch64"}:
+            return False
+        try:
+            return importlib.util.find_spec("mlx_lm") is not None
+        except (ImportError, ModuleNotFoundError, ValueError):
+            return False
 
     def _block_definitions(self, *, include_retired: bool = False) -> list[dict[str, Any]]:
         string_or_null = {"type": ["string", "null"], "maxLength": 120}
@@ -1075,9 +1167,9 @@ class WorkshedService:
                 [("model", "Model")],
                 {
                     "preset_id": "mlx-balanced",
-                    "bits": None,
-                    "group_size": None,
-                    "mode": None,
+                    "bits": 4,
+                    "group_size": 64,
+                    "mode": "affine",
                     "output_name": None,
                 },
                 {
@@ -1104,7 +1196,7 @@ class WorkshedService:
                     },
                     "output_name": output_name,
                 },
-                lanes=["verify"],
+                lanes=["improve"],
                 presets=[
                     {
                         "id": "mlx-compressed",
@@ -1124,6 +1216,23 @@ class WorkshedService:
                     {"id": "custom", "label": "Custom", "params": {}},
                 ],
                 advanced=["bits", "group_size", "mode", "output_name"],
+            ),
+            action(
+                "mlx_smoke_test",
+                "test_compare",
+                "load MLX model and run a small prompt",
+                [("model", "Model")],
+                [],
+                {
+                    "prompt": "Reply with one short sentence: Workshed quantization check passed.",
+                    "max_new_tokens": 24,
+                },
+                {
+                    "prompt": {"type": "string", "minLength": 1, "maxLength": 1000},
+                    "max_new_tokens": {"type": "integer", "minimum": 1, "maximum": 64},
+                },
+                lanes=["verify"],
+                advanced=["max_new_tokens"],
             ),
             action(
                 "evaluate_loss",
@@ -2074,7 +2183,34 @@ class WorkshedService:
                 elif input_port.get("required", True):
                     errors.append(WorkOrderError("missing_input", f"Connect or configure the '{port_name}' input for '{type_id}'.", str(step.get("block_id", ""))))
             step["depends_on"] = list(dict.fromkeys(step["depends_on"]))
-        if not any(step["type_id"] in {"register_model", "reveal_artifact", "export_report"} for step in steps):
+        step_by_id = {str(step["id"]): step for step in steps}
+        for step in steps:
+            type_id = str(step.get("type_id", ""))
+            block_id = str(step.get("block_id", ""))
+            bindings = step.get("input_bindings") if isinstance(step.get("input_bindings"), dict) else {}
+            model_binding = bindings.get("model") if isinstance(bindings.get("model"), dict) else {}
+            source_step = step_by_id.get(str(model_binding.get("step_id", "")))
+            if type_id == "quantize_mlx":
+                if model_binding.get("kind") != "edge" or not isinstance(source_step, dict) or source_step.get("type_id") != "load_model":
+                    errors.append(WorkOrderError("quantize_model", "Connect a local model step before quantizing.", block_id))
+                else:
+                    source_params = source_step.get("resolved_params") if isinstance(source_step.get("resolved_params"), dict) else {}
+                    source_kind = str(source_params.get("source_kind", ""))
+                    if source_kind not in {"local", "managed"}:
+                        errors.append(WorkOrderError("quantize_local_only", "MLX quantization only accepts a downloaded local model or a managed Workshed model.", block_id))
+                    if self._quantized_model_input(step, steps) is not None:
+                        errors.append(WorkOrderError("already_quantized", "Choose an unquantized source model; quantized inputs are not accepted.", block_id))
+                    if source_kind == "local":
+                        source_path = Path(str(source_params.get("ref", ""))).expanduser()
+                        if source_path.is_dir() and not any(item.is_file() and item.suffix == ".safetensors" for item in source_path.iterdir()):
+                            errors.append(WorkOrderError("model_weights", "The local model folder needs safetensors weights for MLX conversion.", block_id))
+            if type_id == "mlx_smoke_test":
+                if model_binding.get("kind") != "edge" or not isinstance(source_step, dict) or source_step.get("type_id") != "quantize_mlx":
+                    errors.append(WorkOrderError("mlx_test_model", "Connect this step to the MLX quantized model output.", block_id))
+                params = step.get("resolved_params") if isinstance(step.get("resolved_params"), dict) else {}
+                if not str(params.get("prompt", "")).strip():
+                    errors.append(WorkOrderError("mlx_test_prompt", "Enter a short prompt to verify the quantized model.", block_id))
+        if not any(step["type_id"] in {"register_model", "reveal_artifact", "export_report", "quantize_mlx"} for step in steps):
             errors.append(WorkOrderError("delivery_required", "Add a Deliver block before running the work order."))
 
         # Freeze a deterministic topological execution order.  Layout/lane
@@ -2242,7 +2378,7 @@ class WorkshedService:
                 errors.append(
                     WorkOrderError(
                         "removed_operation",
-                        f"'{block.get('type_id')}' was removed in SGLang-only NextCore. The saved work order is retained; remove or replace this block before running it.",
+                        f"'{block.get('type_id')}' was removed in Token Workshed 0.3.0. The saved work order is retained; remove or replace this block before running it.",
                         str(block.get("id", "")),
                     )
                 )
@@ -3104,12 +3240,23 @@ class WorkshedService:
             if not artifact:
                 raise KeyError("Workshed artifact not found.")
             if action == "trash":
+                if artifact.get("legacy_imported") is True:
+                    raise PermissionError(
+                        "NextCore model files stay in their original store and cannot be moved to Trash from 0.3.0."
+                    )
                 return self._trash_artifact_locked(str(artifact_id), artifact)
             if artifact.get("deleted") is True:
                 raise ValueError("This artifact has been removed; its history is retained as a tombstone.")
             path = Path(str(artifact.get("path", ""))).resolve()
             managed_root = (self.root / "artifacts").resolve()
-            if managed_root not in path.parents and path != managed_root:
+            if (
+                managed_root not in path.parents
+                and path != managed_root
+                and not (
+                    artifact.get("legacy_imported") is True
+                    and self._is_legacy_model_path(path)
+                )
+            ):
                 raise PermissionError("Artifact path is outside the managed Workshed store.")
             result = deepcopy(artifact)
             result["last_action"] = action
@@ -3129,7 +3276,13 @@ class WorkshedService:
                 raise KeyError("Registered Workshed model not found.")
             path = Path(str(artifact.get("path", "")))
             managed_root = self.root / "artifacts"
-            if not path.is_absolute() or managed_root.resolve() not in path.resolve().parents:
+            if not path.is_absolute() or not (
+                managed_root.resolve() in path.resolve().parents
+                or (
+                    artifact.get("legacy_imported") is True
+                    and self._is_legacy_model_path(path)
+                )
+            ):
                 raise PermissionError("Registered model is outside the managed Workshed store.")
             result = {
                 **deepcopy(artifact),
@@ -3163,6 +3316,8 @@ class WorkshedService:
 
     def _trash_artifact_locked(self, artifact_id: str, artifact: dict[str, Any]) -> dict[str, Any]:
         """Move exactly one owned content directory to Trash after references are gone."""
+        if artifact.get("legacy_imported") is True:
+            raise PermissionError("Imported NextCore artifacts remain in their original store.")
         if artifact.get("deletion_kind") == "trash":
             return deepcopy(artifact)
         if artifact.get("deleted") is True:
@@ -3488,7 +3643,7 @@ class WorkshedService:
         type_id = str(step.get("type_id", ""))
         if type_id in _RETIRED_WORK_ORDER_BLOCKS:
             raise RuntimeError(
-                f"'{type_id}' was removed in SGLang-only NextCore and cannot be executed."
+                f"'{type_id}' was removed in Token Workshed 0.3.0 and cannot be executed."
             )
         if self._runner is not None:
             return self._runner(
@@ -3501,6 +3656,85 @@ class WorkshedService:
         inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
         if type_id == "load_model":
             return self._source_artifact(step, "model")
+        if type_id == "quantize_mlx":
+            inputs = self._required_step_values(step, "inputs", ["model"])
+            params = self._required_step_values(
+                step, "params", ["bits", "group_size", "mode", "output_name"]
+            )
+            source_path = Path(str(inputs["model"])).expanduser().resolve()
+            output_name = str(params["output_name"]).strip()
+            if not _SAFE_NAME.fullmatch(output_name) or Path(output_name).name != output_name:
+                raise ValueError("Choose a safe output name for the quantized model.")
+            output_path = (workspace / f"{_slug(str(step.get('id', 'quantize')))}-{output_name}").resolve()
+            if output_path.parent != workspace.resolve():
+                raise ValueError("The quantized artifact must stay inside this Work Order run.")
+            action_result = self._run_execution_action(
+                run_id,
+                step,
+                workspace,
+                profile=None,
+                action="quantize-mlx",
+                config={
+                    "source_model_path": str(source_path),
+                    "output_path": str(output_path),
+                    "bits": params["bits"],
+                    "group_size": params["group_size"],
+                    "mode": params["mode"],
+                },
+            )
+            if Path(str(action_result.get("path", ""))).resolve() != output_path:
+                raise RuntimeError("The MLX runner returned a model outside its assigned output folder.")
+            artifact = self._manifest_artifact(output_path, "model", step)
+            artifact["runtime_value"] = artifact["path"]
+            artifact["outputs"] = {"model": artifact["path"]}
+            artifact["result"] = {
+                key: action_result[key]
+                for key in (
+                    "source_bytes",
+                    "output_bytes",
+                    "reduction_bytes",
+                    "reduction_percent",
+                    "smaller",
+                    "bits",
+                    "group_size",
+                    "mode",
+                )
+                if key in action_result
+            }
+            return artifact
+        if type_id == "mlx_smoke_test":
+            inputs = self._required_step_values(step, "inputs", ["model"])
+            params = self._required_step_values(step, "params", ["prompt", "max_new_tokens"])
+            model_path = Path(str(inputs["model"])).expanduser().resolve()
+            managed_root = (self.root / "artifacts").resolve()
+            if managed_root not in model_path.parents or not (model_path / "config.json").is_file():
+                raise ValueError("The MLX smoke test can load only a quantized Workshed artifact from this run.")
+            action_result = self._run_execution_action(
+                run_id,
+                step,
+                workspace,
+                profile=None,
+                action="mlx-smoke-test",
+                config={
+                    "model_path": str(model_path),
+                    "prompt": str(params["prompt"]),
+                    "max_new_tokens": int(params["max_new_tokens"]),
+                },
+            )
+            generated = str(action_result.get("output", "")).strip()
+            if action_result.get("loaded") is not True or not generated:
+                raise RuntimeError("The MLX smoke test did not return a loaded model response.")
+            return {
+                "_result_only": True,
+                "step_result": {
+                    "status": "succeeded",
+                    "engine": "MLX",
+                    "model_path": str(model_path),
+                    "prompt": str(params["prompt"]),
+                    "output": generated,
+                },
+                "outputs": {},
+            }
         if type_id == "load_dataset":
             source = self._source_artifact(step, "dataset")
             dataset_params = deepcopy(params)
@@ -4282,7 +4516,11 @@ class WorkshedService:
                 and str(item.get("id", "")).startswith("workshed/")
                 and item.get("registered") is True
                 and item.get("deleted") is not True
-                and Path(str(item.get("path", ""))).is_dir()
+                and (
+                    Path(str(item.get("path", ""))).is_dir()
+                    if item.get("legacy_imported") is not True
+                    else self._is_legacy_model_path(Path(str(item.get("path", ""))))
+                )
             )
 
     def resolve_model(self, model_id: str) -> str | None:
@@ -4295,9 +4533,11 @@ class WorkshedService:
                 return None
             path = Path(str(artifact.get("path", ""))).resolve()
             managed_root = (self.root / "artifacts").resolve()
-            if managed_root not in path.parents or not path.exists():
-                return None
-            return str(path)
+            if managed_root in path.parents and path.exists():
+                return str(path)
+            if artifact.get("legacy_imported") is True and self._is_legacy_model_path(path):
+                return str(path)
+            return None
 
     def shutdown(self) -> None:
         with self._lock:

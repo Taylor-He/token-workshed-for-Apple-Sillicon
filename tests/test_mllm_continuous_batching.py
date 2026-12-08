@@ -19,16 +19,15 @@ import tempfile
 from unittest.mock import MagicMock
 
 import pytest
+from tests._mlx_import_safety import probe_mlx_import
 
-# Skip all tests if MLX is not available
-try:
+# Import MLX in a child first. Some MLX builds abort the interpreter instead
+# of raising ImportError when Metal access is unavailable in the current host.
+HAS_MLX, MLX_IMPORT_REASON = probe_mlx_import("mlx.core")
+if HAS_MLX:
     import mlx.core as mx
 
-    HAS_MLX = True
-except ImportError:
-    HAS_MLX = False
-
-pytestmark = pytest.mark.skipif(not HAS_MLX, reason="MLX not available")
+pytestmark = pytest.mark.skipif(not HAS_MLX, reason=MLX_IMPORT_REASON or "MLX unavailable")
 
 
 # Test image (small PNG)

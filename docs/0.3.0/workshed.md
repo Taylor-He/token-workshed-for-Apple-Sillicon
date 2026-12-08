@@ -11,8 +11,8 @@ Every runnable block that performs model execution uses SGLang Runtime
 | Loss/perplexity evaluation | Torch/MPS | Score prompt log probabilities, then restore chat |
 | Dataset preparation, report export, registration | No inference | Run as local App-managed data operations |
 
-Every model listed in NextCore can be selected and sent directly to SGLang.
-NextCore does not keep per-checkpoint generation or scoring verification
+Every model listed in Token Workshed 0.3.0 can be selected and sent directly to SGLang.
+The app does not keep per-checkpoint generation or scoring verification
 records. If SGLang cannot load a checkpoint or perform an operation, the actual
 runtime error is reported; there is no alternate-engine fallback.
 

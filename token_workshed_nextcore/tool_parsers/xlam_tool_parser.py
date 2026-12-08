@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-xLAM tool call parser for Token Workshed NextCore.
+xLAM tool call parser for Token Workshed 0.3.0.
 
 Handles Salesforce xLAM models' tool calling format which supports:
 - JSON arrays of tool calls

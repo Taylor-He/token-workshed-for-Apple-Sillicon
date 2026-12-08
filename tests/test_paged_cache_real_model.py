@@ -21,7 +21,13 @@ if sys.platform != "darwin" or platform.machine() != "arm64":
     print("This test requires Apple Silicon")
     sys.exit(0)
 
-import mlx.core as mx
+from tests._mlx_import_safety import probe_mlx_import
+
+HAS_MLX, MLX_IMPORT_REASON = probe_mlx_import("mlx.core")
+if HAS_MLX:
+    import mlx.core as mx
+else:
+    mx = None
 
 
 def get_memory_usage_mb() -> float:
@@ -556,6 +562,10 @@ Always explain your reasoning thoroughly and provide learning resources when hel
 
 def main():
     import asyncio
+
+    if not HAS_MLX:
+        print(MLX_IMPORT_REASON or "MLX is unavailable; skipping real model test.")
+        return
 
     parser = argparse.ArgumentParser(description="Test Paged KV Cache with real model")
     parser.add_argument(

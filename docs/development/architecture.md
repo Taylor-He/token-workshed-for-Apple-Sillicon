@@ -1,6 +1,6 @@
 # Architecture
 
-> **0.2.1 historical documentation.** These instructions target the retired vLLM-MLX runtime and are not valid NextCore commands. Use [the NextCore documentation](../nextcore/README.md) for current setup and capability status.
+> **0.2.1 historical documentation.** These instructions target the retired vLLM-MLX runtime and do not apply to Token Workshed 0.3.0. Use [the Token Workshed 0.3.0 documentation](../0.3.0/README.md) for current setup and capability status.
 
 
 ## System Overview

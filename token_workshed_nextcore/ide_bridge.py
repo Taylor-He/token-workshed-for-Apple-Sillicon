@@ -329,7 +329,7 @@ class IDEBridge:
         if protocol_version == IDE_AGENT_PROTOCOL_VERSION:
             raise IDEBridgeError(
                 403,
-                "Agent tasks are available only from the Token Workshed NextCore chat.",
+                "Agent tasks are available only from the Workshed-Agent chat.",
             )
         if protocol_version != IDE_PROTOCOL_VERSION:
             raise IDEBridgeError(
@@ -352,7 +352,7 @@ class IDEBridge:
         if any(scope in IDE_AGENT_SCOPES for scope in requested_scopes):
             raise IDEBridgeError(
                 409,
-                "Agent/session scopes are available only from the NextCore chat.",
+                "Agent/session scopes are available only from the Workshed-Agent chat.",
             )
         now = time.time()
         with self._lock:
@@ -746,7 +746,7 @@ class IDEBridge:
     def create_session(self, record: dict[str, Any], payload: IDESessionCreateRequest) -> dict[str, Any]:
         raise IDEBridgeError(
             403,
-            "Agent sessions are available only from the Token Workshed NextCore chat.",
+            "Agent sessions are available only from the Workshed-Agent chat.",
         )
 
     def get_session(self, record: dict[str, Any], session_id: str, *, read_all: bool = False) -> dict[str, Any]:
@@ -822,20 +822,20 @@ class IDEBridge:
         normalized_id = self._safe_session_id(session_id)
         yield _json_line({
             "type": "error",
-            "message": "Agent tasks are available only from the Token Workshed NextCore chat.",
+            "message": "Agent tasks are available only from the Workshed-Agent chat.",
         })
         yield _json_line({"type": "done", "ok": False, "session_id": normalized_id})
 
     def stop_run(self, record: dict[str, Any], run_id: str) -> dict[str, Any]:
         raise IDEBridgeError(
             403,
-            "Agent runs can be stopped only from the Token Workshed NextCore chat.",
+            "Agent runs can be stopped only from the Workshed-Agent chat.",
         )
 
     def approve_run(self, record: dict[str, Any], run_id: str, payload: IDEApprovalRequest) -> dict[str, Any]:
         raise IDEBridgeError(
             403,
-            "Agent tools are available only from the Token Workshed NextCore chat.",
+            "Agent tools are available only from the Workshed-Agent chat.",
         )
 
     def skills(self) -> dict[str, Any]:
@@ -1311,7 +1311,7 @@ def register_ide_bridge_routes(app: FastAPI, bridge: IDEBridge) -> None:
         _require_loopback(request)
         raise HTTPException(
             status_code=403,
-            detail="Agent tasks are available only from the Token Workshed NextCore chat.",
+            detail="Agent tasks are available only from the Workshed-Agent chat.",
         )
 
     @app.get("/api/ide/v2/pairing/status/{pairing_id}")
@@ -1325,7 +1325,7 @@ def register_ide_bridge_routes(app: FastAPI, bridge: IDEBridge) -> None:
     def _agent_authorized(request: Request, scope: str) -> dict[str, Any]:
         raise HTTPException(
             status_code=403,
-            detail="Agent tools are available only from the Token Workshed NextCore chat.",
+            detail="Agent tools are available only from the Workshed-Agent chat.",
         )
 
     @app.get("/api/ide/v2/sessions")

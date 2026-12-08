@@ -131,6 +131,35 @@ pub enum Message {
     AgentCommandPressed,
     AgentCommandLoaded(Result<Value, String>),
     AgentReindexFinished(Result<(), String>),
+    CrewDashboardLoaded(Result<Value, String>),
+    CrewRefreshPressed,
+    CrewNewBotPressed,
+    CrewSelectBot(String),
+    CrewFieldChanged(String, String),
+    CrewStarterPressed(String),
+    CrewInstructionsAction(text_editor::Action),
+    CrewTaskPromptAction(text_editor::Action),
+    CrewTaskMaterialsAction(text_editor::Action),
+    CrewTaskFollowupAction(text_editor::Action),
+    CrewPreviewPressed,
+    CrewBuilderPromptChanged(String),
+    CrewBuilderPressed,
+    CrewBuilderLoaded(Result<Value, String>),
+    CrewSavePressed,
+    CrewSaveLoaded(Result<Value, String>),
+    CrewDeletePressed,
+    CrewDeleteConfirmPressed,
+    CrewDeleteCancelPressed,
+    CrewDeleteLoaded(Result<Value, String>),
+    CrewTaskTitleChanged(String),
+    CrewTaskCreatePressed,
+    CrewTaskCreated(Result<Value, String>),
+    CrewSelectTaskPressed(String),
+    CrewContinueTaskPressed,
+    CrewTaskContinued(Result<Value, String>),
+    CrewTaskRunLoaded(Result<Value, String>),
+    CrewCancelPressed,
+    CrewCancelLoaded(Result<Value, String>),
     WorkshedCapabilitiesLoaded(Result<Value, String>),
     WorkshedWorkOrdersLoaded(Result<Vec<Value>, String>),
     WorkshedRunsLoaded(Result<Vec<Value>, String>),
@@ -236,6 +265,12 @@ pub enum Message {
         field: String,
         port: String,
     },
+    WorkshedDraftDescriptionChanged(String),
+    WorkshedDraftGeneratePressed,
+    WorkshedDraftGenerated(Result<Value, String>),
+    WorkshedDraftTitleChanged(String),
+    WorkshedDraftStepFieldChanged { index: usize, field: String, value: String },
+    WorkshedDraftKeepPressed,
     WorkshedSaveTick(Instant),
     WorkshedSaveLoaded {
         generation: u64,
@@ -377,6 +412,10 @@ pub enum InputField {
     CommunityQuery,
     WorkshedModelName,
     WorkshedSearch,
+    CrewName,
+    CrewDescription,
+    CrewBuilder,
+    CrewTaskTitle,
     HfUsername,
     HfToken,
     Temperature,
@@ -807,6 +846,19 @@ pub struct TokenWorkshedApp {
     agent_action_panel_open: bool,
     agent_command_content: text_editor::Content<Renderer>,
     agent_command_message: String,
+    crew_dashboard: Value,
+    crew_selected_bot: String,
+    crew_fields: BTreeMap<String, String>,
+    crew_instructions_content: text_editor::Content<Renderer>,
+    crew_builder_prompt: String,
+    crew_task_title: String,
+    crew_task_prompt_content: text_editor::Content<Renderer>,
+    crew_task_materials_content: text_editor::Content<Renderer>,
+    crew_selected_task: String,
+    crew_followup_content: text_editor::Content<Renderer>,
+    crew_feedback: String,
+    crew_busy: bool,
+    crew_delete_confirming: bool,
     workshed_capabilities: Value,
     workshed_work_orders: Vec<Value>,
     workshed_order: Value,
@@ -828,6 +880,11 @@ pub struct TokenWorkshedApp {
     workshed_model_results_open: bool,
     workshed_option_search_due: Option<(Instant, String, String)>,
     workshed_model_name_input: String,
+    workshed_draft_description: String,
+    workshed_draft: Option<Value>,
+    workshed_draft_field_values: BTreeMap<String, String>,
+    workshed_draft_feedback: String,
+    workshed_draft_kept: bool,
     workshed_field_drafts: BTreeMap<String, String>,
     workshed_field_errors: BTreeMap<String, String>,
     workshed_option_queries: BTreeMap<String, String>,
@@ -860,7 +917,7 @@ impl cosmic::Application for TokenWorkshedApp {
     type Flags = AppFlags;
     type Message = Message;
 
-    const APP_ID: &'static str = "com.taylorhe.tokenworkshed.nextcore.native-ui";
+    const APP_ID: &'static str = "com.taylorhe.tokenworkshed.workshed030.ui";
 
     fn core(&self) -> &Core {
         &self.core
@@ -927,9 +984,9 @@ impl cosmic::Application for TokenWorkshedApp {
             ide_connections_refresh_in_flight: false,
             window_effects: PlatformWindowEffects::new(),
             allow_close: false,
-            status_text: "Starting token-workshed NextCore...".into(),
+            status_text: "Starting Token Workshed 0.3.0...".into(),
             server_badge: "Server: checking...".into(),
-            token_workshed_version: "0.1.0".into(),
+            token_workshed_version: "0.3.0".into(),
             sglang_version: String::new(),
             message_content,
             prompt_content,
@@ -982,6 +1039,25 @@ impl cosmic::Application for TokenWorkshedApp {
             agent_action_panel_open: false,
             agent_command_content,
             agent_command_message: String::new(),
+            crew_dashboard: Value::Null,
+            crew_selected_bot: String::new(),
+            crew_fields: BTreeMap::from([
+                ("members".into(), "local:workshed-agent".into()),
+                ("coordinator_agent_id".into(), "local:workshed-agent".into()),
+                ("tool_scopes".into(), String::new()),
+                ("starters".into(), String::new()),
+                ("knowledge_files".into(), String::new()),
+            ]),
+            crew_instructions_content: text_editor::Content::new(),
+            crew_builder_prompt: String::new(),
+            crew_task_title: String::new(),
+            crew_task_prompt_content: text_editor::Content::new(),
+            crew_task_materials_content: text_editor::Content::new(),
+            crew_selected_task: String::new(),
+            crew_followup_content: text_editor::Content::new(),
+            crew_feedback: String::new(),
+            crew_busy: false,
+            crew_delete_confirming: false,
             workshed_capabilities: Value::Null,
             workshed_work_orders: Vec::new(),
             workshed_order: workshed_demo_order(),
@@ -1003,6 +1079,11 @@ impl cosmic::Application for TokenWorkshedApp {
             workshed_model_results_open: false,
             workshed_option_search_due: None,
             workshed_model_name_input: String::new(),
+            workshed_draft_description: String::new(),
+            workshed_draft: None,
+            workshed_draft_field_values: BTreeMap::new(),
+            workshed_draft_feedback: String::new(),
+            workshed_draft_kept: false,
             workshed_field_drafts: BTreeMap::new(),
             workshed_field_errors: BTreeMap::new(),
             workshed_option_queries: BTreeMap::new(),
@@ -1033,9 +1114,9 @@ impl cosmic::Application for TokenWorkshedApp {
         let mut tasks = Vec::new();
         if let Some(id) = app.core.main_window_id() {
             let title = if app.ide_companion {
-                "token-workshed NextCore · IDE Companion"
+                "Token Workshed 0.3.0 · IDE Companion"
             } else {
-                "token-workshed NextCore"
+                "Token Workshed 0.3.0"
             };
             tasks.push(app.set_window_title(title.into()));
             let init_ops = app.window_effects.init(id);
@@ -1053,6 +1134,9 @@ impl cosmic::Application for TokenWorkshedApp {
         }
         if app.current_page == Page::Workshed {
             tasks.push(app.refresh_workshed_task());
+        }
+        if app.current_page == Page::Crew {
+            tasks.push(app.refresh_crew_dashboard_task());
         }
         if app.current_page == Page::Runtime {
             tasks.push(app.refresh_runtime_task());
@@ -1090,6 +1174,7 @@ impl cosmic::Application for TokenWorkshedApp {
                     }
                     Page::Models => return self.refresh_manager_task(),
                     Page::Workshed => return self.refresh_workshed_task(),
+                    Page::Crew => return self.refresh_crew_dashboard_task(),
                     Page::Runtime => {
                         return cosmic::Task::batch(vec![
                             self.refresh_manager_task(),
@@ -1152,6 +1237,7 @@ impl cosmic::Application for TokenWorkshedApp {
                     ]),
                     Page::Models => self.refresh_manager_task(),
                     Page::Workshed => self.refresh_workshed_task(),
+                    Page::Crew => self.refresh_crew_dashboard_task(),
                     Page::Community => cosmic::Task::batch(vec![
                         self.refresh_manager_task(),
                         self.refresh_community_job_task(),
@@ -1280,7 +1366,7 @@ impl cosmic::Application for TokenWorkshedApp {
                 let command = self.developer_terminal_input.trim().to_string();
                 if command.is_empty() {
                     self.developer_logs
-                        .push("nextcore: enter a command first.".into());
+                        .push("Workshed-Agent: enter a command first.".into());
                     self.status_text = "Enter a terminal command first.".into();
                 } else {
                     self.developer_terminal_input.clear();
@@ -1300,7 +1386,7 @@ impl cosmic::Application for TokenWorkshedApp {
                     return self.refresh_developer_logs_task();
                 }
                 Err(error) => {
-                    self.developer_logs.push(format!("nextcore: {error}"));
+                    self.developer_logs.push(format!("Workshed-Agent: {error}"));
                     self.status_text = format!("Terminal command failed: {error}");
                 }
             },
@@ -1611,6 +1697,330 @@ impl cosmic::Application for TokenWorkshedApp {
                     }
                 }
             }
+            Message::CrewRefreshPressed => return self.refresh_crew_dashboard_task(),
+            Message::CrewDashboardLoaded(result) => match result {
+                Ok(value) => {
+                    self.crew_dashboard = value;
+                    if self.crew_selected_bot.is_empty() {
+                        if let Some(bot) = self
+                            .crew_dashboard
+                            .get("bots")
+                            .and_then(Value::as_array)
+                            .and_then(|bots| bots.first())
+                            .cloned()
+                        {
+                            self.load_crew_bot_form(&bot);
+                        }
+                    }
+                }
+                Err(error) => {
+                    self.crew_dashboard = Value::Null;
+                    self.crew_feedback = format!("Workshed Crew is unavailable: {error}");
+                }
+            },
+            Message::CrewNewBotPressed => {
+                self.crew_selected_bot.clear();
+                self.crew_delete_confirming = false;
+                self.crew_fields = BTreeMap::from([
+                    ("members".into(), "local:workshed-agent".into()),
+                    ("coordinator_agent_id".into(), "local:workshed-agent".into()),
+                    ("tool_scopes".into(), String::new()),
+                    ("starters".into(), String::new()),
+                    ("knowledge_files".into(), String::new()),
+                    ("name".into(), String::new()),
+                    ("description".into(), String::new()),
+                ]);
+                self.crew_instructions_content = text_editor::Content::new();
+                self.crew_task_title.clear();
+                self.crew_task_prompt_content = text_editor::Content::new();
+                self.crew_task_materials_content = text_editor::Content::new();
+                self.crew_feedback = "New private Bot draft.".into();
+            }
+            Message::CrewSelectBot(bot_id) => {
+                let selected = self
+                    .crew_dashboard
+                    .get("bots")
+                    .and_then(Value::as_array)
+                    .and_then(|bots| bots.iter().find(|bot| string_at(bot, "id") == bot_id))
+                    .cloned();
+                if let Some(bot) = selected {
+                    self.load_crew_bot_form(&bot);
+                    self.crew_delete_confirming = false;
+                    self.crew_feedback.clear();
+                }
+            }
+            Message::CrewFieldChanged(field, value) => {
+                self.crew_fields.insert(field, value);
+            }
+            Message::CrewStarterPressed(starter) => {
+                self.crew_task_prompt_content = text_editor::Content::with_text(&starter);
+            }
+            Message::CrewInstructionsAction(action) => {
+                self.crew_instructions_content.perform(action)
+            }
+            Message::CrewTaskPromptAction(action) => self.crew_task_prompt_content.perform(action),
+            Message::CrewTaskMaterialsAction(action) => {
+                self.crew_task_materials_content.perform(action)
+            }
+            Message::CrewTaskFollowupAction(action) => self.crew_followup_content.perform(action),
+            Message::CrewBuilderPromptChanged(value) => self.crew_builder_prompt = value,
+            Message::CrewBuilderPressed => {
+                let prompt = self.crew_builder_prompt.trim().to_string();
+                if prompt.is_empty() {
+                    self.crew_feedback = "Describe what you want the Builder to change.".into();
+                    return cosmic::Task::none();
+                }
+                let draft = crew_form_payload(
+                    &self.crew_fields,
+                    &self.crew_instructions_content.text(),
+                    &self.crew_selected_bot,
+                );
+                self.crew_busy = true;
+                self.crew_feedback = "Workshed-Agent Builder is drafting the Bot…".into();
+                return wrap_app_task(cosmic::Task::perform(
+                    self.api_client().crew_builder(prompt, draft),
+                    Message::CrewBuilderLoaded,
+                ));
+            }
+            Message::CrewBuilderLoaded(result) => {
+                self.crew_busy = false;
+                match result {
+                    Ok(value) => {
+                        if let Some(draft) = value.get("draft") {
+                            self.load_crew_bot_form(draft);
+                            self.crew_selected_bot.clear();
+                            self.crew_feedback =
+                                "Builder draft ready. Review it, then save the Bot.".into();
+                        } else {
+                            self.crew_feedback = "Builder returned no Bot draft.".into();
+                        }
+                    }
+                    Err(error) => self.crew_feedback = format!("Builder failed: {error}"),
+                }
+            }
+            Message::CrewSavePressed => {
+                if self.crew_busy {
+                    return cosmic::Task::none();
+                }
+                let body = crew_form_payload(
+                    &self.crew_fields,
+                    &self.crew_instructions_content.text(),
+                    &self.crew_selected_bot,
+                );
+                self.crew_busy = true;
+                self.crew_feedback = "Saving private Bot profile…".into();
+                return wrap_app_task(cosmic::Task::perform(
+                    self.api_client().crew_save_bot(body),
+                    Message::CrewSaveLoaded,
+                ));
+            }
+            Message::CrewSaveLoaded(result) => {
+                self.crew_busy = false;
+                match result {
+                    Ok(value) => {
+                        let bot = value.get("item").cloned().unwrap_or(Value::Null);
+                        self.load_crew_bot_form(&bot);
+                        self.crew_feedback = format!(
+                            "Saved {} · version {}.",
+                            string_at(&bot, "name"),
+                            bot.get("revision").and_then(Value::as_u64).unwrap_or(1),
+                        );
+                        return self.refresh_crew_dashboard_task();
+                    }
+                    Err(error) => self.crew_feedback = format!("Bot save failed: {error}"),
+                }
+            }
+            Message::CrewDeletePressed => {
+                if self.crew_selected_bot.is_empty() || self.crew_busy {
+                    return cosmic::Task::none();
+                }
+                self.crew_delete_confirming = true;
+                self.crew_feedback =
+                    "Confirm deletion of this Bot and its private task conversations.".into();
+            }
+            Message::CrewDeleteCancelPressed => {
+                self.crew_delete_confirming = false;
+                self.crew_feedback.clear();
+            }
+            Message::CrewDeleteConfirmPressed => {
+                if !self.crew_delete_confirming
+                    || self.crew_selected_bot.is_empty()
+                    || self.crew_busy
+                {
+                    return cosmic::Task::none();
+                }
+                self.crew_delete_confirming = false;
+                self.crew_busy = true;
+                return wrap_app_task(cosmic::Task::perform(
+                    self.api_client()
+                        .crew_delete_bot(self.crew_selected_bot.clone()),
+                    Message::CrewDeleteLoaded,
+                ));
+            }
+            Message::CrewDeleteLoaded(result) => {
+                self.crew_busy = false;
+                match result {
+                    Ok(_) => {
+                        self.crew_selected_bot.clear();
+                        self.crew_delete_confirming = false;
+                        self.crew_feedback = "Bot and its private tasks were deleted.".into();
+                        return self.refresh_crew_dashboard_task();
+                    }
+                    Err(error) => self.crew_feedback = format!("Bot delete failed: {error}"),
+                }
+            }
+            Message::CrewTaskTitleChanged(value) => self.crew_task_title = value,
+            Message::CrewPreviewPressed => {
+                let bot_name = self
+                    .crew_fields
+                    .get("name")
+                    .cloned()
+                    .unwrap_or_else(|| "Bot".into());
+                self.crew_task_title = format!("Preview · {bot_name}");
+                return self.update(Message::CrewTaskCreatePressed);
+            }
+            Message::CrewTaskCreatePressed => {
+                if self.crew_busy {
+                    return cosmic::Task::none();
+                }
+                if self.crew_selected_bot.is_empty() {
+                    self.crew_feedback = "Save or select a Bot before starting a task.".into();
+                    return cosmic::Task::none();
+                }
+                let prompt = self.crew_task_prompt_content.text().trim().to_string();
+                if prompt.is_empty() {
+                    self.crew_feedback = "Enter a task for the selected Bot.".into();
+                    return cosmic::Task::none();
+                }
+                let material = self.crew_task_materials_content.text().trim().to_string();
+                let materials = if material.is_empty() {
+                    Vec::<Value>::new()
+                } else {
+                    vec![json!({ "label": "User-selected task material", "content": material })]
+                };
+                let task = json!({
+                    "bot_id": self.crew_selected_bot,
+                    "title": self.crew_task_title,
+                    "prompt": prompt,
+                    "materials": materials,
+                });
+                self.crew_busy = true;
+                self.crew_feedback = "Creating an isolated Crew task…".into();
+                return wrap_app_task(cosmic::Task::perform(
+                    self.api_client().crew_create_task(task),
+                    Message::CrewTaskCreated,
+                ));
+            }
+            Message::CrewTaskCreated(result) => match result {
+                Ok(value) => {
+                    let created_item = value.get("item").cloned().unwrap_or(Value::Null);
+                    let task_id = string_at(&created_item, "id");
+                    if task_id.is_empty() {
+                        self.crew_busy = false;
+                        self.crew_feedback = "Crew task was created without an ID.".into();
+                        return self.refresh_crew_dashboard_task();
+                    }
+                    self.crew_selected_task = task_id.clone();
+                    if !self.crew_dashboard.is_object() {
+                        self.crew_dashboard = json!({"ok": true, "bots": [], "agents": [], "tasks": [], "versions": {}});
+                    }
+                    if let Some(tasks) = self
+                        .crew_dashboard
+                        .get_mut("tasks")
+                        .and_then(Value::as_array_mut)
+                    {
+                        tasks.insert(0, created_item);
+                    }
+                    self.crew_feedback = "Running isolated task with Workshed-Agent…".into();
+                    return wrap_app_task(cosmic::Task::perform(
+                        self.api_client().crew_run_task(task_id),
+                        Message::CrewTaskRunLoaded,
+                    ));
+                }
+                Err(error) => {
+                    self.crew_busy = false;
+                    self.crew_feedback = format!("Crew task could not start: {error}");
+                }
+            },
+            Message::CrewSelectTaskPressed(task_id) => {
+                self.crew_selected_task = task_id;
+                self.crew_feedback =
+                    "Selected task conversation. Add a follow-up to continue it.".into();
+            }
+            Message::CrewContinueTaskPressed => {
+                if self.crew_busy {
+                    return cosmic::Task::none();
+                }
+                if self.crew_selected_task.is_empty() {
+                    self.crew_feedback = "Select a task conversation to continue.".into();
+                    return cosmic::Task::none();
+                }
+                let prompt = self.crew_followup_content.text().trim().to_string();
+                if prompt.is_empty() {
+                    self.crew_feedback = "Enter a follow-up message for this task.".into();
+                    return cosmic::Task::none();
+                }
+                self.crew_busy = true;
+                self.crew_feedback = "Adding a message to the selected task…".into();
+                return wrap_app_task(cosmic::Task::perform(
+                    self.api_client()
+                        .crew_task_message(self.crew_selected_task.clone(), prompt),
+                    Message::CrewTaskContinued,
+                ));
+            }
+            Message::CrewTaskContinued(result) => match result {
+                Ok(value) => {
+                    let task_id = value
+                        .get("item")
+                        .map(|item| string_at(item, "id"))
+                        .unwrap_or_else(|| self.crew_selected_task.clone());
+                    self.crew_feedback = "Continuing the selected task conversation…".into();
+                    return wrap_app_task(cosmic::Task::perform(
+                        self.api_client().crew_run_task(task_id),
+                        Message::CrewTaskRunLoaded,
+                    ));
+                }
+                Err(error) => {
+                    self.crew_busy = false;
+                    self.crew_feedback = format!("Could not continue task: {error}");
+                }
+            },
+            Message::CrewTaskRunLoaded(result) => {
+                self.crew_busy = false;
+                match result {
+                    Ok(value) => {
+                        let item = value.get("item").cloned().unwrap_or(Value::Null);
+                        self.crew_feedback = format!("Task {}.", string_at(&item, "state"));
+                    }
+                    Err(error) => {
+                        self.crew_feedback = format!("Task failed or was blocked: {error}")
+                    }
+                }
+                return self.refresh_crew_dashboard_task();
+            }
+            Message::CrewCancelPressed => {
+                if self.crew_selected_task.is_empty() {
+                    self.crew_feedback = "Select a task to cancel.".into();
+                    return cosmic::Task::none();
+                }
+                self.crew_feedback = "Requesting task cancellation…".into();
+                return wrap_app_task(cosmic::Task::perform(
+                    self.api_client()
+                        .crew_cancel_task(self.crew_selected_task.clone()),
+                    Message::CrewCancelLoaded,
+                ));
+            }
+            Message::CrewCancelLoaded(result) => match result {
+                Ok(value) => {
+                    self.crew_feedback = if value_flag(value.get("cancellation_requested")) {
+                        "Cancellation requested. The active inference call may finish first.".into()
+                    } else {
+                        "Task cancelled before execution.".into()
+                    };
+                    return self.refresh_crew_dashboard_task();
+                }
+                Err(error) => self.crew_feedback = format!("Could not cancel task: {error}"),
+            },
             Message::AgentReindexFinished(result) => match result {
                 Ok(()) => {}
                 Err(_) => self.agent_reindexed_profile.clear(),
@@ -1665,6 +2075,79 @@ impl cosmic::Application for TokenWorkshedApp {
                     self.status_text = format!("Community job error: {error}");
                 }
             },
+            Message::WorkshedDraftDescriptionChanged(value) => {
+                self.workshed_draft_description = value;
+                self.workshed_draft_kept = false;
+            }
+            Message::WorkshedDraftGeneratePressed => {
+                let description = self.workshed_draft_description.trim().to_string();
+                if description.is_empty() || description.len() > 2000 {
+                    self.workshed_draft_feedback = "Describe a text workflow in at most 2,000 characters.".into();
+                    return cosmic::Task::none();
+                }
+                self.workshed_draft_feedback = "Generating a reviewable draft with the configured model…".into();
+                self.workshed_draft_kept = false;
+                return wrap_app_task(cosmic::Task::perform(
+                    self.api_client().workshed_generate_workflow_draft(description),
+                    Message::WorkshedDraftGenerated,
+                ));
+            }
+            Message::WorkshedDraftGenerated(result) => match result {
+                Ok(value) => {
+                    self.workshed_draft_field_values.clear();
+                    if let Some(steps) = value.get("steps").and_then(Value::as_array) {
+                        for (index, step) in steps.iter().enumerate() {
+                            for field in ["limit", "language"] {
+                                if let Some(value) = step.get(field) {
+                                    let display = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+                                    self.workshed_draft_field_values.insert(format!("{index}:{field}"), display);
+                                }
+                            }
+                        }
+                    }
+                    self.workshed_draft = Some(value);
+                    self.workshed_draft_feedback = "Review and edit this draft. Generation did not run it.".into();
+                }
+                Err(error) => {
+                    self.workshed_draft_feedback = format!("Draft unavailable: {error}. Your description is preserved.");
+                }
+            },
+            Message::WorkshedDraftTitleChanged(value) => {
+                if let Some(draft) = self.workshed_draft.as_mut() { draft["title"] = Value::String(value); }
+                self.workshed_draft_kept = false;
+            }
+            Message::WorkshedDraftStepFieldChanged { index, field, value } => {
+                self.workshed_draft_field_values.insert(format!("{index}:{field}"), value.clone());
+                if let Some(step) = self.workshed_draft.as_mut().and_then(|draft| draft.get_mut("steps")).and_then(Value::as_array_mut).and_then(|steps| steps.get_mut(index)) {
+                    if field == "limit" {
+                        if let Ok(limit) = value.parse::<u64>() { step["limit"] = Value::Number(limit.into()); }
+                    } else if field == "kind" {
+                        step["kind"] = Value::String(value);
+                    } else if field == "language" {
+                        step["language"] = Value::String(value);
+                    }
+                }
+                self.workshed_draft_kept = false;
+            }
+            Message::WorkshedDraftKeepPressed => {
+                let valid = self.workshed_draft.as_ref().is_some_and(|draft| {
+                    draft.get("version").and_then(Value::as_u64) == Some(1)
+                        && draft.get("title").and_then(Value::as_str).is_some_and(|title| !title.trim().is_empty() && title.len() <= 80)
+                        && draft.get("steps").and_then(Value::as_array).is_some_and(|steps| !steps.is_empty() && steps.len() <= 6 && steps.iter().all(|step| {
+                            match step.get("kind").and_then(Value::as_str) {
+                                Some("summarize" | "extract_key_points") => step.get("limit").and_then(Value::as_u64).is_some_and(|n| (1..=8).contains(&n)),
+                                Some("translate") => step.get("language").and_then(Value::as_str).is_some_and(|language| ["en", "zh-Hans", "zh-Hant", "fr", "de", "ja", "es", "ko"].contains(&language)),
+                                _ => false,
+                            }
+                        }))
+                });
+                if valid {
+                    self.workshed_draft_kept = true;
+                    self.workshed_draft_feedback = "Draft kept on this page only. These steps are not yet mapped to a saved Work Order.".into();
+                } else {
+                    self.workshed_draft_feedback = "Review the supported step types and values before keeping this draft.".into();
+                }
+            }
             Message::WorkshedCapabilitiesLoaded(result) => match result {
                 Ok(value) => {
                     self.workshed_capabilities = value;
@@ -2835,7 +3318,7 @@ impl cosmic::Application for TokenWorkshedApp {
             }
             Message::AttachMediaPressed => {
                 self.status_text =
-                    "Image and video inputs are not supported by this NextCore build.".into();
+                    "Image and video inputs are not supported by this 0.3.0 build.".into();
             }
             Message::ClearMediaPressed => {
                 self.pending_media.clear();
@@ -3035,7 +3518,7 @@ impl cosmic::Application for TokenWorkshedApp {
                                 .settings
                                 .local_server_mode_enabled
                             {
-                                "Local server mode enabled. NextCore can stay available after its window closes.".into()
+                                "Local server mode enabled. Token Workshed can stay available after its window closes.".into()
                             } else {
                                 "Local server mode disabled.".into()
                             };
@@ -3431,7 +3914,7 @@ impl cosmic::Application for TokenWorkshedApp {
             Message::CopyJetBrainsProviderUrlPressed => {
                 let value = self.ide_connections.integration.provider_url.clone();
                 self.status_text = if copy_to_clipboard(&value) {
-                    "token-workshed NextCore Provider URL copied.".into()
+                    "Token Workshed 0.3.0 Provider URL copied.".into()
                 } else {
                     "Could not access the macOS clipboard.".into()
                 };
@@ -3439,7 +3922,7 @@ impl cosmic::Application for TokenWorkshedApp {
             Message::CopyJetBrainsProviderKeyPressed => {
                 let value = self.ide_connections.integration.provider_api_key.clone();
                 self.status_text = if copy_to_clipboard(&value) {
-                    "token-workshed NextCore Provider key copied.".into()
+                    "Token Workshed 0.3.0 Provider key copied.".into()
                 } else {
                     "Could not access the macOS clipboard.".into()
                 };
@@ -3451,7 +3934,7 @@ impl cosmic::Application for TokenWorkshedApp {
                     .collect::<Vec<_>>()
                     .join(" ");
                 self.status_text = if copy_to_clipboard(&value) {
-                    "token-workshed NextCore MCP command copied.".into()
+                    "Token Workshed 0.3.0 MCP command copied.".into()
                 } else {
                     "Could not access the macOS clipboard.".into()
                 };
@@ -3562,7 +4045,7 @@ impl cosmic::Application for TokenWorkshedApp {
                     return wrap_app_task(window::minimize::<Message>(id, true));
                 }
                 self.allow_close = true;
-                self.status_text = "Closing NextCore and stopping its local server…".into();
+                self.status_text = "Closing Token Workshed and stopping its local server…".into();
                 return wrap_app_task(window::close::<Message>(id));
             }
             Message::QuitPressed => {
@@ -4059,6 +4542,59 @@ impl TokenWorkshedApp {
             self.api_client().agent_dashboard(),
             Message::AgentDashboardLoaded,
         ))
+    }
+
+    fn refresh_crew_dashboard_task(&self) -> cosmic::app::Task<Message> {
+        wrap_app_task(cosmic::Task::perform(
+            self.api_client().crew_dashboard(),
+            Message::CrewDashboardLoaded,
+        ))
+    }
+
+    fn load_crew_bot_form(&mut self, bot: &Value) {
+        self.crew_selected_bot = string_at(bot, "id");
+        for field in ["name", "description", "coordinator_agent_id"] {
+            self.crew_fields.insert(field.into(), string_at(bot, field));
+        }
+        for field in ["starters", "knowledge_files", "tool_scopes"] {
+            let joined = bot
+                .get(field)
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(match field {
+                            "starters" => ", ",
+                            "knowledge_files" => "; ",
+                            _ => ", ",
+                        })
+                })
+                .unwrap_or_default();
+            self.crew_fields.insert(field.into(), joined);
+        }
+        let members = bot
+            .get("members")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| {
+                        let id = string_at(item, "agent_id");
+                        if value_flag(item.get("required")) {
+                            id
+                        } else {
+                            format!("?{id}")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_else(|| "local:workshed-agent".into());
+        self.crew_fields.insert("members".into(), members);
+        self.crew_instructions_content =
+            text_editor::Content::with_text(&string_at(bot, "instructions"));
     }
 
     fn refresh_runtime_task(&self) -> cosmic::app::Task<Message> {
@@ -5399,12 +5935,529 @@ impl TokenWorkshedApp {
             Page::Chat => self.chat_page(),
             Page::Models => self.models_page(),
             Page::Workshed => self.workshed_page(),
+            Page::Crew => self.crew_page(),
             Page::Runtime => self.runtime_agent_page(),
             Page::Logs => self.logs_page(),
             Page::Community => self.community_page(),
             Page::Settings => self.settings_page(),
             Page::About => self.about_page(),
         }
+    }
+
+    fn crew_page(&self) -> Element<'_, Message> {
+        let bots = self
+            .crew_dashboard
+            .get("bots")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let agents = self
+            .crew_dashboard
+            .get("agents")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let tasks = self
+            .crew_dashboard
+            .get("tasks")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let execution_note = self
+            .crew_dashboard
+            .get("execution_capability")
+            .map(|item| string_at(item, "note"))
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "Crew task execution status is loading.".into());
+        let routine_note = self
+            .crew_dashboard
+            .get("routine_capability")
+            .map(|item| string_at(item, "reason"))
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "Remote Crew routines require a paired RoboServer.".into());
+
+        let mut roster = widget::column::with_capacity(agents.len().max(1))
+            .spacing(6)
+            .width(Length::Fill);
+        for agent in &agents {
+            let name = string_at(agent, "name");
+            let status = string_at(agent, "status");
+            roster = roster.push(self.soft_pill(format!("{name} · {status}")));
+        }
+        if agents.is_empty() {
+            roster = roster.push(self.empty_state("No Workshed-Agent roster is available."));
+        }
+
+        let mut bot_rows = widget::column::with_capacity(bots.len() + 1)
+            .spacing(6)
+            .width(Length::Fill);
+        if bots.is_empty() {
+            bot_rows =
+                bot_rows.push(self.empty_state("Create a private Bot profile to get started."));
+        }
+        for bot in &bots {
+            let bot_id = string_at(bot, "id");
+            let selected = bot_id == self.crew_selected_bot;
+            let label = format!(
+                "{} · v{}",
+                string_at(bot, "name"),
+                bot.get("revision").and_then(Value::as_u64).unwrap_or(1),
+            );
+            bot_rows = bot_rows.push(
+                iced::widget::button(widget::text(label).size(12))
+                    .padding([8, 10])
+                    .width(Length::Fill)
+                    .class(iced_button_class(secondary_button_style(
+                        self.active_palette(),
+                        self.accent(),
+                        selected,
+                    )))
+                    .on_press(Message::CrewSelectBot(bot_id)),
+            );
+        }
+        let bot_list = self.section_card(
+            "Private Bot library",
+            "Profiles and revision snapshots are stored on this Mac.",
+            bot_rows.into(),
+        );
+        let selected_bot = bots
+            .iter()
+            .find(|bot| string_at(bot, "id") == self.crew_selected_bot);
+        let mut starters = widget::row::with_capacity(4).spacing(6).width(Length::Fill);
+        if let Some(items) = selected_bot
+            .and_then(|bot| bot.get("starters"))
+            .and_then(Value::as_array)
+        {
+            for item in items.iter().take(4) {
+                if let Some(starter) = item.as_str() {
+                    starters = starters.push(
+                        iced::widget::button(widget::text(starter.to_string()).size(11))
+                            .padding([6, 8])
+                            .class(iced_button_class(secondary_button_style(
+                                self.active_palette(),
+                                self.accent(),
+                                false,
+                            )))
+                            .on_press(Message::CrewStarterPressed(starter.to_string())),
+                    );
+                }
+            }
+        }
+
+        let get_field = |key: &str| {
+            self.crew_fields
+                .get(key)
+                .map(String::as_str)
+                .unwrap_or_default()
+        };
+        let builder = self.section_card(
+            "Conversational Builder",
+            "Describe the Bot you want. Workshed-Agent drafts profile fields for your review; it does not execute tools.",
+            widget::column::with_capacity(2)
+                .push(self.crew_text_input(
+                    "builder_prompt",
+                    "Add a concise description or change request…",
+                    &self.crew_builder_prompt,
+                    InputField::CrewBuilder,
+                    false,
+                ))
+                .push(self.secondary_button("Apply Builder draft", Message::CrewBuilderPressed))
+                .spacing(8)
+                .into(),
+        );
+
+        let instructions = widget::text_editor(&self.crew_instructions_content)
+            .placeholder("Describe the Bot's role, approach, constraints, and response style.")
+            .on_action(Message::CrewInstructionsAction)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .padding([8, 10])
+            .size(12)
+            .height(Length::Fixed(128.0))
+            .class(theme::iced::TextEditor::Custom(Box::new(
+                transparent_text_editor_style(self.accent().display_color()),
+            )));
+        let instructions_panel = self.glass_layer(
+            widget::container(instructions)
+                .width(Length::Fill)
+                .padding(6)
+                .into(),
+            GlassVariant::Input,
+            GlassState::Rest,
+        );
+
+        let mut form = widget::column::with_capacity(16)
+            .spacing(8)
+            .width(Length::Fill)
+            .push(self.settings_row(
+                "Name",
+                self.crew_text_input(
+                    "name",
+                    "Bot name",
+                    get_field("name"),
+                    InputField::CrewName,
+                    false,
+                ),
+            ))
+            .push(self.settings_row(
+                "Description",
+                self.crew_text_input(
+                    "description",
+                    "What this Bot does",
+                    get_field("description"),
+                    InputField::CrewDescription,
+                    false,
+                ),
+            ))
+            .push(self.settings_row("Instructions", instructions_panel))
+            .push(self.settings_row(
+                "Conversation starters",
+                self.crew_text_input(
+                    "starters",
+                    "Separate starters with commas",
+                    get_field("starters"),
+                    InputField::CrewDescription,
+                    false,
+                ),
+            ))
+            .push(self.settings_row(
+                "Knowledge files",
+                self.crew_text_input(
+                    "knowledge_files",
+                    "Selected local paths separated by semicolons",
+                    get_field("knowledge_files"),
+                    InputField::CrewDescription,
+                    false,
+                ),
+            ))
+            .push(self.settings_row(
+                "Tool scopes",
+                self.crew_text_input(
+                    "tool_scopes",
+                    "Comma-separated scopes (saved for review)",
+                    get_field("tool_scopes"),
+                    InputField::CrewDescription,
+                    false,
+                ),
+            ))
+            .push(self.settings_row(
+                "Crew members",
+                self.crew_text_input(
+                    "members",
+                    "agent-id; prefix ? for optional, e.g. ?remote:crew-a",
+                    get_field("members"),
+                    InputField::CrewDescription,
+                    false,
+                ),
+            ))
+            .push(self.settings_row(
+                "Coordinator",
+                self.crew_text_input(
+                    "coordinator_agent_id",
+                    "Member agent ID",
+                    get_field("coordinator_agent_id"),
+                    InputField::CrewDescription,
+                    false,
+                ),
+            ));
+        let revision = bots
+            .iter()
+            .find(|bot| string_at(bot, "id") == self.crew_selected_bot)
+            .and_then(|bot| bot.get("revision"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let version_history = self
+            .crew_dashboard
+            .get("versions")
+            .and_then(|items| items.get(&self.crew_selected_bot))
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.get("revision").and_then(Value::as_u64))
+                    .map(|item| format!("v{item}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+            .unwrap_or_default();
+        let mut actions = widget::row::with_capacity(3)
+            .spacing(8)
+            .width(Length::Fill)
+            .push(self.primary_button("Save Bot version", Message::CrewSavePressed))
+            .push(self.secondary_button("New Bot", Message::CrewNewBotPressed));
+        if !self.crew_selected_bot.is_empty() {
+            if self.crew_delete_confirming {
+                actions = actions
+                    .push(self.danger_button("Confirm delete", Message::CrewDeleteConfirmPressed))
+                    .push(self.secondary_button("Keep Bot", Message::CrewDeleteCancelPressed));
+            } else {
+                actions =
+                    actions.push(self.danger_button("Delete Bot…", Message::CrewDeletePressed));
+            }
+        }
+        form = form
+            .push(self.soft_text(format!(
+                "{} · revision {} · Prefix ? for an optional member; use remote:roboserver for the currently paired RoboServer.",
+                if self.crew_selected_bot.is_empty() { "New draft" } else { "Editing private Bot" },
+                revision,
+            )))
+            .push(self.soft_text_wrapped(if version_history.is_empty() {
+                "Version history: no saved revisions yet.".into()
+            } else {
+                format!("Version history: {version_history}")
+            }))
+            .push(actions)
+            .push(self.soft_text_wrapped(&self.crew_feedback));
+        let profile_editor = self.section_card(
+            "Direct profile editor",
+            "Name, instructions, starters, selected knowledge, scopes, members, and coordinator.",
+            form.into(),
+        );
+
+        let task_prompt_editor = widget::text_editor(&self.crew_task_prompt_content)
+            .placeholder("Start a new task; only this task and selected materials are sent.")
+            .on_action(Message::CrewTaskPromptAction)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .padding([8, 10])
+            .size(12)
+            .height(Length::Fixed(88.0))
+            .class(theme::iced::TextEditor::Custom(Box::new(
+                transparent_text_editor_style(self.accent().display_color()),
+            )));
+        let task_material_editor = widget::text_editor(&self.crew_task_materials_content)
+            .placeholder("Optional task-specific text material, selected by you.")
+            .on_action(Message::CrewTaskMaterialsAction)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .padding([8, 10])
+            .size(12)
+            .height(Length::Fixed(72.0))
+            .class(theme::iced::TextEditor::Custom(Box::new(
+                transparent_text_editor_style(self.accent().display_color()),
+            )));
+        let task_prompt_panel = self.glass_layer(
+            widget::container(task_prompt_editor)
+                .width(Length::Fill)
+                .padding(6)
+                .into(),
+            GlassVariant::Input,
+            GlassState::Rest,
+        );
+        let task_material_panel = self.glass_layer(
+            widget::container(task_material_editor)
+                .width(Length::Fill)
+                .padding(6)
+                .into(),
+            GlassVariant::Input,
+            GlassState::Rest,
+        );
+        let mut task_form = widget::column::with_capacity(4)
+            .spacing(8)
+            .width(Length::Fill)
+            .push(self.crew_text_input(
+                "task_title",
+                "Task title",
+                &self.crew_task_title,
+                InputField::CrewTaskTitle,
+                false,
+            ))
+            .push(task_prompt_panel)
+            .push(task_material_panel);
+        task_form = task_form.push(
+            widget::row::with_capacity(2)
+                .push(self.primary_button("New Task", Message::CrewTaskCreatePressed))
+                .push(self.secondary_button("Preview Bot", Message::CrewPreviewPressed))
+                .spacing(8),
+        );
+        let followup_editor = widget::text_editor(&self.crew_followup_content)
+            .placeholder("Follow up inside the selected task conversation.")
+            .on_action(Message::CrewTaskFollowupAction)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .padding([8, 10])
+            .size(12)
+            .height(Length::Fixed(72.0))
+            .class(theme::iced::TextEditor::Custom(Box::new(
+                transparent_text_editor_style(self.accent().display_color()),
+            )));
+        let followup_panel = self.glass_layer(
+            widget::container(followup_editor)
+                .width(Length::Fill)
+                .padding(6)
+                .into(),
+            GlassVariant::Input,
+            GlassState::Rest,
+        );
+        let selected_task_state = tasks
+            .iter()
+            .find(|task| string_at(task, "id") == self.crew_selected_task)
+            .map(|task| string_at(task, "state"))
+            .unwrap_or_default();
+        task_form = task_form.push(self.soft_text(if self.crew_selected_task.is_empty() {
+            "Select a recent task to continue it.".into()
+        } else {
+            format!("Continuing task {}", self.crew_selected_task)
+        }));
+        if matches!(selected_task_state.as_str(), "queued" | "running") {
+            task_form = task_form
+                .push(self.secondary_button("Cancel selected task", Message::CrewCancelPressed));
+        }
+        task_form = task_form.push(followup_panel).push(
+            self.secondary_button("Continue selected task", Message::CrewContinueTaskPressed),
+        );
+        let tasks_panel = self.section_card(
+            "New Task",
+            "New Task starts a clean conversation. Continue selected task resumes only that task's saved conversation.",
+            task_form.into(),
+        );
+
+        let mut recent_tasks = widget::column::with_capacity(tasks.len().min(8))
+            .spacing(8)
+            .width(Length::Fill);
+        if tasks.is_empty() {
+            recent_tasks = recent_tasks.push(self.empty_state("No Crew tasks yet."));
+        }
+        for task in tasks.iter().take(8) {
+            let task_id = string_at(task, "id");
+            let mut transcript = widget::column::with_capacity(8)
+                .spacing(6)
+                .width(Length::Fill);
+            if let Some(messages) = task.get("messages").and_then(Value::as_array) {
+                for message in messages.iter().take(12) {
+                    let role = string_at(message, "role");
+                    let content = string_at(message, "content");
+                    transcript = transcript.push(self.section_card(
+                        role,
+                        "",
+                        self.soft_text_wrapped(content),
+                    ));
+                }
+            }
+            if let Some(statuses) = task.get("member_status").and_then(Value::as_object) {
+                let summary = statuses
+                    .iter()
+                    .map(|(agent, status)| {
+                        format!("{agent}: {}", status.as_str().unwrap_or("unknown"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                if !summary.is_empty() {
+                    transcript =
+                        transcript.push(self.soft_text_wrapped(format!("Members · {summary}")));
+                }
+            }
+            if !string_at(task, "error").is_empty() {
+                transcript = transcript.push(self.soft_text_wrapped(string_at(task, "error")));
+            }
+            let mut task_content = widget::column::with_capacity(2)
+                .push(
+                    iced::widget::button(
+                        widget::text(if self.crew_selected_task == task_id {
+                            "Selected task · Continue below".to_string()
+                        } else {
+                            "Select this task to continue".to_string()
+                        })
+                        .size(11),
+                    )
+                    .padding([5, 8])
+                    .class(iced_button_class(secondary_button_style(
+                        self.active_palette(),
+                        self.accent(),
+                        self.crew_selected_task == task_id,
+                    )))
+                    .on_press(Message::CrewSelectTaskPressed(task_id.clone())),
+                )
+                .push(transcript)
+                .spacing(8)
+                .width(Length::Fill);
+            recent_tasks = recent_tasks.push(self.section_card(
+                format!(
+                    "{} · {}",
+                    string_at(task, "title"),
+                    string_at(task, "state")
+                ),
+                format!("Task {}", task_id),
+                task_content.into(),
+            ));
+        }
+        let status_panels = self.section_card(
+            "Available agents",
+            "Crew member availability is tracked here; remote:roboserver uses the fingerprint-verified RoboServer currently connected in Runtime & Agent.",
+            widget::column::with_capacity(4)
+                .push(roster)
+                .push(self.soft_text_wrapped(execution_note))
+                .push(self.soft_text_wrapped(routine_note))
+                .push(self.soft_text_wrapped("The private Bot library and task history stay on this Mac. A connected RoboServer receives only the current task context and explicitly attached materials for its assigned inference step."))
+                .spacing(8)
+                .into(),
+        );
+
+        let content = widget::column::with_capacity(7)
+            .push(
+                widget::row::with_capacity(3)
+                    .push(self.page_title("Workshed Crew"))
+                    .push(widget::space().width(Length::Fill))
+                    .push(self.secondary_button("Refresh", Message::CrewRefreshPressed))
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            )
+            .push(status_panels)
+            .push(bot_list)
+            .push(self.section_card(
+                "Conversation starters",
+                "Choose a saved starter to fill the New Task prompt.",
+                starters.into(),
+            ))
+            .push(builder)
+            .push(profile_editor)
+            .push(tasks_panel)
+            .push(self.section_card(
+                "Recent tasks",
+                "Stored separately for each new task.",
+                recent_tasks.into(),
+            ))
+            .spacing(10)
+            .width(Length::Fill);
+        self.page_shell(
+            "Workshed Crew",
+            "Create private GPT-style Bots and run isolated local SGLang tasks.",
+            widget::scrollable(content).height(Length::Fill).into(),
+        )
+    }
+
+    fn crew_text_input<'a>(
+        &'a self,
+        key: &'static str,
+        placeholder: &'a str,
+        value: &'a str,
+        input_field: InputField,
+        tall: bool,
+    ) -> Element<'a, Message> {
+        let input = widget::text_input(placeholder, value)
+            .padding([8, 10])
+            .size(13)
+            .font(cosmic::font::default())
+            .style(app_input_style(self.accent().display_color()))
+            .on_focus(Message::InputFocusChanged(input_field, true))
+            .on_unfocus(Message::InputFocusChanged(input_field, false))
+            .on_input(move |value| match key {
+                "builder_prompt" => Message::CrewBuilderPromptChanged(value),
+                "task_title" => Message::CrewTaskTitleChanged(value),
+                _ => Message::CrewFieldChanged(key.into(), value),
+            })
+            .width(Length::Fill);
+        let palette = self.active_palette();
+        let focused = self.focused_input == Some(input_field);
+        widget::container(self.glass_layer(
+            input.into(),
+            GlassVariant::Input,
+            if focused {
+                GlassState::Focused
+            } else {
+                GlassState::Rest
+            },
+        ))
+        .height(Length::Fixed(if tall { 66.0 } else { CONTROL_HEIGHT }))
+        .align_y(Alignment::Center)
+        .style(move |_| input_shell_style(palette, focused))
+        .into()
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
@@ -5418,6 +6471,7 @@ impl TokenWorkshedApp {
             Page::Chat,
             Page::Models,
             Page::Workshed,
+            Page::Crew,
             Page::Runtime,
             Page::Logs,
             Page::Community,
@@ -5569,11 +6623,12 @@ impl TokenWorkshedApp {
             Page::Chat => 0.0,
             Page::Models => 1.0,
             Page::Workshed => 2.0,
-            Page::Runtime => 3.0,
-            Page::Logs => 4.0,
-            Page::Community => 5.0,
-            Page::About => 6.0,
-            Page::Settings => 7.0,
+            Page::Crew => 3.0,
+            Page::Runtime => 4.0,
+            Page::Logs => 5.0,
+            Page::Community => 6.0,
+            Page::About => 7.0,
+            Page::Settings => 8.0,
         };
         SIDEBAR_ITEM_INSET + index * (SIDEBAR_BUTTON_SIZE + SIDEBAR_ITEM_GAP)
     }
@@ -5633,7 +6688,7 @@ impl TokenWorkshedApp {
         let palette = self.active_palette();
         let no_model_banner = if self.native_state.selected_model.trim().is_empty() {
             widget::container(
-                self.label_text("To start using token-workshed NextCore, please install a model."),
+                self.label_text("To start using Token Workshed, please install a model."),
             )
             .height(Length::Fixed(36.0))
             .align_x(Alignment::Center)
@@ -5652,7 +6707,7 @@ impl TokenWorkshedApp {
         let feed_column = if messages.is_empty() {
             widget::column::with_capacity(1).push(
                 widget::container(self.soft_text(
-                    "Start a conversation with token-workshed NextCore.\nYou can tune settings in the Settings page.",
+                    "Start a conversation with Workshed-Agent.\nYou can tune settings in the Settings page.",
                 ))
                     .width(Length::Fill)
                     .height(Length::Fill)
@@ -5717,7 +6772,7 @@ impl TokenWorkshedApp {
             });
 
         let composer_leading: Element<'_, Message> = if include_dashboard {
-            self.soft_pill("NextCore Agent")
+            self.soft_pill("Workshed-Agent")
         } else {
             self.soft_pill("IDE context")
         };
@@ -5781,7 +6836,7 @@ impl TokenWorkshedApp {
             chat_surface_content = chat_surface_content.push(
                 widget::container(
                     widget::row::with_capacity(2)
-                        .push(self.soft_text("NextCore Agent"))
+                        .push(self.soft_text("Workshed-Agent"))
                         .push(self.soft_text_wrapped(&status.message))
                         .spacing(8)
                         .align_y(Alignment::Center),
@@ -6270,7 +7325,7 @@ impl TokenWorkshedApp {
         let mut content = widget::column::with_capacity(3)
             .push(self.workshed_inspector_heading("Legacy block · View only"))
             .push(self.workshed_help_text(&format!(
-                "{} was removed from NextCore. Its saved parameters remain available for review, but this work order cannot pass preflight.",
+                "{} was removed from Token Workshed. Its saved parameters remain available for review, but this work order cannot pass preflight.",
                 definition.label
             )))
             .spacing(12)
@@ -10302,15 +11357,15 @@ impl TokenWorkshedApp {
     }
 
     fn about_page(&self) -> Element<'_, Message> {
-        let native_version = "NextCore";
+        let native_version = "0.3.0";
         let token_version = empty_dash(&self.token_workshed_version);
         let sglang_version = empty_dash(&self.sglang_version);
         let selected_model = empty_dash(&self.native_state.selected_model);
         let about_card = self.section_card(
-            "token-workshed NextCore",
+            "Token Workshed 0.3.0",
             "Native Rust UI for SGLang serving, chat, model management, and community deployment.",
             widget::column::with_capacity(8)
-                .push(self.dashboard_row("token-workshed NextCore", token_version))
+                .push(self.dashboard_row("Token Workshed", token_version))
                 .push(self.dashboard_row("native-ui", native_version))
                 .push(self.dashboard_row("SGLang", sglang_version))
                 .push(self.dashboard_row("Backend", "SGLang desktop manager"))
@@ -11986,6 +13041,53 @@ fn remote_profile_for_settings(settings: &NativeSettings) -> String {
     } else {
         format!("remote:{username}@{host}:{port}")
     }
+}
+
+fn crew_form_payload(fields: &BTreeMap<String, String>, instructions: &str, bot_id: &str) -> Value {
+    let field = |name: &str| fields.get(name).cloned().unwrap_or_default();
+    let split_values = |name: &str, separator: char| -> Vec<String> {
+        field(name)
+            .lines()
+            .flat_map(|line| line.split(separator))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let tool_scopes = field("tool_scopes")
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    let mut seen = BTreeSet::new();
+    let mut members = field("members")
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(|item| {
+            let required = !item.starts_with('?');
+            let agent_id = item.trim_start_matches('?').trim();
+            (agent_id.to_string(), required)
+        })
+        .filter(|(agent_id, _)| !agent_id.is_empty() && seen.insert(agent_id.clone()))
+        .map(|(agent_id, required)| json!({ "agent_id": agent_id, "required": required }))
+        .collect::<Vec<_>>();
+    if members.is_empty() {
+        members.push(json!({ "agent_id": "local:workshed-agent", "required": true }));
+    }
+    let coordinator = field("coordinator_agent_id");
+    json!({
+        "id": if bot_id.is_empty() { Value::Null } else { json!(bot_id) },
+        "name": field("name"),
+        "description": field("description"),
+        "instructions": instructions,
+        "starters": split_values("starters", ','),
+        "knowledge_files": split_values("knowledge_files", ';'),
+        "tool_scopes": tool_scopes,
+        "members": members,
+        "coordinator_agent_id": if coordinator.is_empty() { "local:workshed-agent".into() } else { coordinator },
+    })
 }
 
 fn normalized_model_id(value: &str) -> String {

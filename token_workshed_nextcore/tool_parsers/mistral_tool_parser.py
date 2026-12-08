@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Mistral tool call parser for Token Workshed NextCore.
+Mistral tool call parser for Token Workshed 0.3.0.
 
 Handles Mistral's tool calling format:
 - Format: [TOOL_CALLS] [{"name": "func", "arguments": {...}}]

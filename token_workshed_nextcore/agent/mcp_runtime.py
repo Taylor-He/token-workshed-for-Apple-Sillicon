@@ -1,4 +1,4 @@
-"""NextCore-owned MCP connections for the in-app SGLang Agent."""
+"""Token Workshed 0.3.0-owned MCP connections for the in-app SGLang Agent."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class MCPRuntime:
     def __init__(self, store: AgentStateStore):
         self.store = store
         self._ready = threading.Event()
-        self._thread = threading.Thread(target=self._loop_main, name="nextcore-mcp", daemon=True)
+        self._thread = threading.Thread(target=self._loop_main, name="workshed-agent-mcp", daemon=True)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._manager: MCPClientManager | None = None
         self._lock = threading.RLock()
@@ -44,12 +44,12 @@ class MCPRuntime:
     def _submit(self, coro, timeout: float = 45):
         loop = self._loop
         if loop is None or not self._ready.is_set():
-            raise RuntimeError("NextCore MCP runtime is not available.")
+            raise RuntimeError("Token Workshed 0.3.0 MCP runtime is not available.")
         return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=timeout)
 
     @staticmethod
     def _keychain_service(server: str, env_name: str) -> str:
-        return f"com.taylorhe.tokenworkshed.nextcore.mcp.{server}.{env_name}"
+        return f"com.taylorhe.tokenworkshed.workshed030.mcp.{server}.{env_name}"
 
     @classmethod
     def _keychain_get(cls, server: str, env_name: str) -> str | None:

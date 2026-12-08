@@ -86,8 +86,9 @@ pub(super) fn render(app: &TokenWorkshedApp) -> Element<'_, Message> {
                 .align_y(Alignment::Start)
                 .into()
         };
-        let center = widget::column::with_capacity(2)
+        let center = widget::column::with_capacity(3)
             .push(header)
+            .push(workflow_draft_panel(app))
             .push(app.workshed_stack(center_width))
             .spacing(PAGE_SECTION_GAP)
             .width(Length::Fill)
@@ -135,6 +136,60 @@ pub(super) fn render(app: &TokenWorkshedApp) -> Element<'_, Message> {
     } else {
         page
     }
+}
+
+fn workflow_draft_panel(app: &TokenWorkshedApp) -> Element<'_, Message> {
+    let mut content = widget::column::with_capacity(6)
+        .push(widget::text("Generate a workflow from a description").size(14).class(WORKSHED_TEXT))
+        .push(widget::text("Supported steps: summarize, extract key points, and translate. Other requests are not represented in this draft.").size(11).class(WORKSHED_MUTED_TEXT))
+        .push(
+            widget::text_input("Describe a text workflow…", &app.workshed_draft_description)
+                .on_input(Message::WorkshedDraftDescriptionChanged)
+                .size(12)
+                .padding([7, 9]),
+        )
+        .push(
+            iced::widget::button(widget::text("Generate draft"))
+                .on_press(Message::WorkshedDraftGeneratePressed),
+        )
+        .spacing(7)
+        .width(Length::Fill);
+    if let Some(draft) = app.workshed_draft.as_ref() {
+        let title = draft.get("title").and_then(Value::as_str).unwrap_or("");
+        content = content.push(widget::text_input("Draft title", title)
+            .on_input(Message::WorkshedDraftTitleChanged).size(12).padding([6, 8]));
+        if let Some(steps) = draft.get("steps").and_then(Value::as_array) {
+            for (index, step) in steps.iter().enumerate() {
+                let kind = step.get("kind").and_then(Value::as_str).unwrap_or("");
+                let mut row = widget::row::with_capacity(3)
+                    .push(widget::text(format!("Step {}", index + 1)).size(11).class(WORKSHED_MUTED_TEXT))
+                    .push(widget::text_input("summarize / extract_key_points / translate", kind)
+                        .on_input(move |value| Message::WorkshedDraftStepFieldChanged { index, field: "kind".into(), value })
+                        .size(11).padding([5, 7]));
+                if kind == "translate" {
+                    let language = app.workshed_draft_field_values.get(&format!("{index}:language")).map(String::as_str).unwrap_or("");
+                    row = row.push(widget::text_input("language", language)
+                        .on_input(move |value| Message::WorkshedDraftStepFieldChanged { index, field: "language".into(), value })
+                        .size(11).padding([5, 7]));
+                } else {
+                    let limit = app.workshed_draft_field_values.get(&format!("{index}:limit")).map(String::as_str).unwrap_or("");
+                    row = row.push(widget::text_input("limit 1–8", limit)
+                        .on_input(move |value| Message::WorkshedDraftStepFieldChanged { index, field: "limit".into(), value })
+                        .size(11).padding([5, 7]));
+                }
+                content = content.push(row.spacing(6).align_y(Alignment::Center));
+            }
+        }
+        content = content
+            .push(widget::text("Input: your described text task · Output: text only").size(10).class(WORKSHED_MUTED_TEXT))
+            .push(iced::widget::button(widget::text(if app.workshed_draft_kept { "Draft kept on this page" } else { "Keep draft on this page" }))
+                .on_press(Message::WorkshedDraftKeepPressed))
+            .push(widget::text("This does not persist a Work Order or run the workflow.").size(10).class(WORKSHED_MUTED_TEXT));
+    }
+    if !app.workshed_draft_feedback.is_empty() {
+        content = content.push(widget::text(&app.workshed_draft_feedback).size(11).class(WORKSHED_MUTED_TEXT));
+    }
+    widget::container(content).padding(10).width(Length::Fill).style(|_| workshed_panel_style()).into()
 }
 
 impl TokenWorkshedApp {

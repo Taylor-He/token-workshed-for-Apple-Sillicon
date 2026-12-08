@@ -179,10 +179,10 @@ def test_catalog_defaults_are_strict_and_dynamic_options_are_declared(tmp_path: 
 
     retired = {
         "train_sft", "train_lora", "train_qlora", "train_dora", "train_full",
-        "train_dpo", "fuse_adapter", "quantize_mlx", "response_distill",
-        "logits_distill",
+        "train_dpo", "fuse_adapter", "response_distill", "logits_distill",
     }
     assert retired.isdisjoint(definitions)
+    assert {"quantize_mlx", "mlx_smoke_test"}.issubset(definitions)
 
 def test_v1_work_order_migrates_aliases_bindings_origins_and_keeps_backup(tmp_path: Path) -> None:
     root_id = "root_legacy"
@@ -287,64 +287,93 @@ def test_legacy_training_work_order_is_viewable_but_cannot_run(tmp_path: Path) -
     assert service.list_runs() == []
     assert calls == []
 
-def test_retired_quantization_is_not_a_runnable_capability(tmp_path: Path) -> None:
+def test_mlx_quantization_capability_tracks_platform_support(tmp_path: Path) -> None:
     service = WorkshedService(root=tmp_path)
     capabilities = service.capabilities()
-    assert "quantize_mlx" not in {block["type_id"] for block in capabilities["blocks"]}
+    blocks = {block["type_id"]: block for block in capabilities["blocks"]}
     assert "quantize_mlx" in service._definitions()
+    assert "mlx_smoke_test" in service._definitions()
+    assert blocks["quantize_mlx"]["available"] is service._mlx_runtime_supported()
 
-def test_preflight_rejects_retired_quantization_without_starting_runner(
-    tmp_path: Path,
-) -> None:
-    calls: list[str] = []
-    service = WorkshedService(
-        root=tmp_path,
-        runner=lambda step, *_args: calls.append(step["type_id"]) or {},
+def _mlx_quantization_order(service: WorkshedService, model_path: Path, *, missing: bool = False) -> dict:
+    order = service.create_work_order({"name": "local MLX quantization"})
+    order["blocks"][0]["params"]["model_name"] = "local-mlx-test"
+    source, quantize, verify = "source-model", "quantize-model", "verify-model"
+    source_params = deepcopy(service._definitions()["load_model"]["default_params"])
+    source_params.update({"source_kind": "local", "ref": "" if missing else str(model_path)})
+    quantize_params = deepcopy(service._definitions()["quantize_mlx"]["default_params"])
+    verify_params = deepcopy(service._definitions()["mlx_smoke_test"]["default_params"])
+    if missing:
+        quantize_params["preset_id"] = "custom"
+        quantize_params.update({"bits": None, "group_size": None, "mode": None})
+        verify_params["prompt"] = ""
+    order["blocks"].extend(
+        [
+            {"id": source, "type_id": "load_model", "lane": "source", "order": 1, "params": source_params},
+            {"id": quantize, "type_id": "quantize_mlx", "lane": "improve", "order": 2, "params": quantize_params},
+            {"id": verify, "type_id": "mlx_smoke_test", "lane": "verify", "order": 3, "params": verify_params},
+        ]
     )
-    order = service.create_work_order({"name": "legacy quantization"})
-    definition = service._definitions()["quantize_mlx"]
-    order["blocks"].append(
-        {
-            "id": "legacy-quantize",
-            "type_id": "quantize_mlx",
-            "lane": "verify",
-            "order": 1,
-            "params": deepcopy(definition["default_params"]),
-            "input_bindings": {},
-        }
-    )
-    saved = service.update_work_order(order["id"], order, order["revision"])
+    order["edges"] = [
+        {"from": {"block_id": source, "port": "model", "type": "Model"}, "to": {"block_id": quantize, "port": "model", "type": "Model"}},
+        {"from": {"block_id": quantize, "port": "model", "type": "Model"}, "to": {"block_id": verify, "port": "model", "type": "Model"}},
+    ]
+    return order
 
-    preflight = service.preflight({"work_order": saved})
+
+def test_preflight_accepts_complete_local_mlx_quantization_workflow(tmp_path: Path) -> None:
+    model_path = tmp_path / "source-model"
+    model_path.mkdir()
+    (model_path / "config.json").write_text(json.dumps({"model_type": "qwen3"}), encoding="utf-8")
+    (model_path / "model.safetensors").write_bytes(b"local fixture")
+    service = WorkshedService(root=tmp_path / "workshed", runner=lambda *_args: {})
+
+    preflight = service.preflight({"work_order": _mlx_quantization_order(service, model_path)})
+    assert preflight["ok"] is True, preflight["errors"]
+    assert [step["type_id"] for step in preflight["steps"]] == [
+        "load_model", "quantize_mlx", "mlx_smoke_test"
+    ]
+    assert service.list_runs() == []
+
+
+def test_preflight_attaches_missing_model_and_parameters_to_their_steps(tmp_path: Path) -> None:
+    service = WorkshedService(root=tmp_path, runner=lambda *_args: {})
+    preflight = service.preflight(
+        {"work_order": _mlx_quantization_order(service, tmp_path / "missing", missing=True)}
+    )
     assert preflight["ok"] is False
-    assert any(issue["code"] == "removed_operation" for issue in preflight["errors"])
+    issues = {(item.get("code"), item.get("block_id")) for item in preflight["errors"]}
+    assert ("local_source", "source-model") in issues
+    assert ("quantize_params", "quantize-model") in issues
+    assert ("mlx_test_prompt", "verify-model") in issues
+    assert service.list_runs() == []
+
+
+def test_preflight_rejects_remote_model_sources_for_mlx_quantization(tmp_path: Path) -> None:
+    service = WorkshedService(root=tmp_path, runner=lambda *_args: {})
+    order = _mlx_quantization_order(service, tmp_path / "unused")
+    source = next(block for block in order["blocks"] if block["id"] == "source-model")
+    source["params"].update({"source_kind": "huggingface", "ref": "org/model"})
+    preflight = service.preflight({"work_order": order})
+    assert preflight["ok"] is False
+    assert any(
+        item["code"] == "quantize_local_only" and item["block_id"] == "quantize-model"
+        for item in preflight["errors"]
+    )
+    assert service.list_runs() == []
+
+
+def test_saving_quantization_workflow_does_not_start_a_run(tmp_path: Path) -> None:
+    calls: list[str] = []
+    service = WorkshedService(root=tmp_path, runner=lambda step, *_args: calls.append(step["type_id"]) or {})
+    model_path = tmp_path / "source-model"
+    model_path.mkdir()
+    (model_path / "config.json").write_text(json.dumps({"model_type": "qwen3"}), encoding="utf-8")
+    (model_path / "model.safetensors").write_bytes(b"local fixture")
+    order = _mlx_quantization_order(service, model_path)
+    service.update_work_order(order["id"], order, order["revision"])
     assert service.list_runs() == []
     assert calls == []
-
-def test_retired_quantization_work_order_remains_available_for_review(
-    tmp_path: Path,
-) -> None:
-    service = WorkshedService(root=tmp_path)
-    order = service.create_work_order({"name": "review old quantization"})
-    definition = service._definitions()["quantize_mlx"]
-    order["blocks"].append(
-        {
-            "id": "legacy-quantize",
-            "type_id": "quantize_mlx",
-            "lane": "verify",
-            "order": 1,
-            "params": deepcopy(definition["default_params"]),
-            "input_bindings": {},
-        }
-    )
-    saved = service.update_work_order(order["id"], order, order["revision"])
-
-    viewed = service.get_work_order(order["id"])
-    assert viewed is not None
-    assert any(block["type_id"] == "quantize_mlx" for block in viewed["blocks"])
-    preflight = service.preflight({"work_order": saved})
-    assert preflight["ok"] is False
-    assert any(issue["code"] == "removed_operation" for issue in preflight["errors"])
 
 def test_workbench_capabilities_identify_the_pinned_sglang_runner(
     tmp_path: Path,

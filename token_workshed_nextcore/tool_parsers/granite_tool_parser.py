@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Granite tool call parser for Token Workshed NextCore.
+Granite tool call parser for Token Workshed 0.3.0.
 
 Handles IBM Granite models' tool calling format:
 - <|tool_call|> or <tool_call> followed by JSON array

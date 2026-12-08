@@ -3,9 +3,9 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "token-workshed-nextcore"
-version = "0+nextcore"
-description = "token-workshed NextCore desktop application with SGLang inference"
+name = "token-workshed"
+version = "0.3.0"
+description = "Token Workshed 0.3.0 with SGLang, Workshed-Agent, and Workshed Crew"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.12,<3.13"
@@ -25,7 +25,7 @@ classifiers = [
 ]
 
 dependencies = [
-    # Required by the pinned SGLang Apple Silicon backend; NextCore does not
+    # Required by the pinned SGLang Apple Silicon backend; Token Workshed does not
     # call MLX-LM or Transformers directly for inference or training.
     "mlx>=0.29.0",
     "mlx-lm>=0.30.5",
@@ -69,9 +69,15 @@ ide = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/taylorhe/token-workshed"
+Homepage = "https://github.com/Taylor-He/token-workshed-for-Apple-Sillicon"
 
 [project.scripts]
+token-workshed = "token_workshed_nextcore.cli:main"
+token-workshed-ui = "token_workshed_nextcore.css_svg_ui:main"
+token-workshed-desktop = "token_workshed_nextcore.desktop_ui:main"
+token-workshed-acp = "token_workshed_nextcore.acp_adapter:main"
+token-workshed-mcp = "token_workshed_nextcore.mcp_gateway:main"
+token-workshed-omni = "token_workshed_nextcore.omni_runtime:main"
 token-workshed-nextcore = "token_workshed_nextcore.cli:main"
 token-workshed-nextcore-ui = "token_workshed_nextcore.css_svg_ui:main"
 token-workshed-nextcore-desktop = "token_workshed_nextcore.desktop_ui:main"
@@ -84,7 +90,13 @@ where = ["."]
 include = ["token_workshed_nextcore*"]
 
 [tool.setuptools.package-data]
-token_workshed_nextcore = ["agent/third_party/*.txt", "agent/third_party/*.md"]
+token_workshed_nextcore = [
+    "agent/third_party/*.txt",
+    "agent/third_party/*.md",
+    "ui_css_svg/*.html",
+    "ui_css_svg/*.css",
+    "ui_css_svg/*.js",
+]
 
 [tool.black]
 line-length = 88

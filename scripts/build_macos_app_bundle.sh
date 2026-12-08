@@ -3,32 +3,57 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-APP_NAME="nextcore.app"
-APP_PATH="$ROOT_DIR/dist/$APP_NAME"
+APP_NAME="Token Workshed 0.3.0.app"
+APP_OUTPUT_DIR="${TOKEN_WORKSHED_APP_OUTPUT_DIR:-$ROOT_DIR/dist}"
+if [[ "$APP_OUTPUT_DIR" != /* ]]; then
+  echo "App output directory must be an absolute path: $APP_OUTPUT_DIR" >&2
+  exit 2
+fi
+APP_PATH="$APP_OUTPUT_DIR/$APP_NAME"
 MACOS_DIR="$APP_PATH/Contents/MacOS"
 RESOURCES_DIR="$APP_PATH/Contents/Resources"
-APP_ICON_SOURCE="$ROOT_DIR/assets/brand/nextcore-app-icon.png"
-ROBO_SERVER_APP_SOURCE="$ROOT_DIR/dist/token-workshed-roboserver.app"
-ICON_ASSET_CATALOG="$ROOT_DIR/build/NextCoreAssets.xcassets"
-ICONSET_DIR="$ICON_ASSET_CATALOG/AppIcon.appiconset"
-ICON_COMPILE_DIR="$ROOT_DIR/build/nextcore-icon-compiled"
-ICON_INFO_PLIST="$ROOT_DIR/build/nextcore-icon-info.plist"
-UI_HELPER_APP_PATH="$APP_PATH/Contents/Helpers/NextCore UI.app"
+APP_ICON_COMPOSER_SOURCE="$ROOT_DIR/assets/brand/Token Workshed.icon"
+ROBO_SERVER_APP_SOURCE="${TOKEN_WORKSHED_ROBOSERVER_APP_SOURCE:-$ROOT_DIR/dist/token-workshed-roboserver.app}"
+MIRAGE_SOURCE_DIR="${TOKEN_WORKSHED_MIRAGE_SOURCE_DIR:-$ROOT_DIR/../Mirage Virtual Machines}"
+ICON_STAGE_DIR="$ROOT_DIR/build/workshed030-icon-source"
+ICON_COMPILE_DIR="$ROOT_DIR/build/workshed030-icon-compiled"
+ICON_INFO_PLIST="$ROOT_DIR/build/workshed030-icon-info.plist"
+UI_HELPER_APP_PATH="$APP_PATH/Contents/Helpers/Workshed UI.app"
 UI_HELPER_MACOS_DIR="$UI_HELPER_APP_PATH/Contents/MacOS"
-COMPANION_APP_NAME="token-workshed NextCore IDE.app"
-COMPANION_APP_PATH="$ROOT_DIR/dist/$COMPANION_APP_NAME"
-APP_BUNDLE_ID="${TOKEN_WORKSHED_APP_BUNDLE_ID:-com.taylorhe.tokenworkshed.nextcore}"
-COMPANION_BUNDLE_ID="${TOKEN_WORKSHED_IDE_BUNDLE_ID:-com.taylorhe.tokenworkshed.nextcore.ide}"
-APP_VERSION="${TOKEN_WORKSHED_VERSION:-NextCore}"
+COMPANION_APP_NAME="Token Workshed 0.3.0 IDE.app"
+COMPANION_APP_PATH="$APP_OUTPUT_DIR/$COMPANION_APP_NAME"
+APP_BUNDLE_ID="${TOKEN_WORKSHED_APP_BUNDLE_ID:-com.taylorhe.tokenworkshed.workshed030}"
+COMPANION_BUNDLE_ID="${TOKEN_WORKSHED_IDE_BUNDLE_ID:-com.taylorhe.tokenworkshed.workshed030.ide}"
+APP_VERSION="${TOKEN_WORKSHED_VERSION:-0.3.0}"
 COMPANION_MACOS_DIR="$COMPANION_APP_PATH/Contents/MacOS"
 COMPANION_RESOURCES_DIR="$COMPANION_APP_PATH/Contents/Resources"
 NATIVE_UI_SRC="${TOKEN_WORKSHED_NATIVE_UI_SOURCE_BIN:-$ROOT_DIR/native-ui/target/release/token-workshed-native-ui}"
 NATIVE_UI_DEST="$UI_HELPER_MACOS_DIR/token-workshed-native-ui"
 LAUNCHER_SRC="$ROOT_DIR/native-ui/src/macos_app_launcher.swift"
+BACKEND_RUNNER_SRC="$ROOT_DIR/native-ui/src/macos_backend_runner.swift"
+COMPANION_LAUNCHER_SRC="$ROOT_DIR/native-ui/src/macos_ide_launcher.swift"
 BACKUP_DIR="$ROOT_DIR/build/app-backups"
+APP_BUILD_KIND="${TOKEN_WORKSHED_APP_BUILD_KIND:-release}"
+ISOLATED_DATA_ROOT="${TOKEN_WORKSHED_ISOLATED_DATA_ROOT:-}"
+SWIFT_MODULE_CACHE_DIR="${TOKEN_WORKSHED_SWIFT_MODULE_CACHE:-$ROOT_DIR/build/swift-module-cache}"
+CLANG_MODULE_CACHE_DIR="${TOKEN_WORKSHED_CLANG_MODULE_CACHE:-$ROOT_DIR/build/clang-module-cache}"
 
-if [[ "$APP_VERSION" != "NextCore" && ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "Invalid app version: $APP_VERSION (expected NextCore or MAJOR.MINOR.PATCH)." >&2
+case "$APP_BUILD_KIND" in
+  release|development) ;;
+  isolated-test)
+    if [[ -z "$ISOLATED_DATA_ROOT" || "$ISOLATED_DATA_ROOT" != /* ]]; then
+      echo "TOKEN_WORKSHED_ISOLATED_DATA_ROOT must be an absolute path for isolated-test builds." >&2
+      exit 2
+    fi
+    ;;
+  *)
+    echo "TOKEN_WORKSHED_APP_BUILD_KIND must be release, development, or isolated-test." >&2
+    exit 2
+    ;;
+esac
+
+if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Invalid app version: $APP_VERSION (expected MAJOR.MINOR.PATCH)." >&2
   exit 2
 fi
 
@@ -38,65 +63,155 @@ if [[ ! -x "$NATIVE_UI_SRC" ]]; then
   exit 1
 fi
 
-if [[ ! -f "$APP_ICON_SOURCE" ]]; then
-  echo "Missing NextCore app icon: $APP_ICON_SOURCE" >&2
+if [[ ! -d "$APP_ICON_COMPOSER_SOURCE" || ! -f "$APP_ICON_COMPOSER_SOURCE/icon.json" ]]; then
+  echo "Missing Token Workshed Icon Composer document: $APP_ICON_COMPOSER_SOURCE" >&2
   exit 1
 fi
-if [[ ! -d "$ROBO_SERVER_APP_SOURCE" ]]; then
-  echo "Build the RoboServer app first: bash scripts/build_roboserver_app_bundle.sh" >&2
-  exit 1
-fi
-
 mkdir -p "$BACKUP_DIR"
-mkdir -p "$ROOT_DIR/build/swift-module-cache"
+mkdir -p "$SWIFT_MODULE_CACHE_DIR" "$CLANG_MODULE_CACHE_DIR"
 if [[ -e "$APP_PATH" ]]; then
-  backup_name="nextcore.app.$(date +%Y%m%d-%H%M%S).bak"
+  backup_name="Token Workshed 0.3.0.app.$(date +%Y%m%d-%H%M%S).bak"
   mv "$APP_PATH" "$BACKUP_DIR/$backup_name"
   echo "Moved existing app bundle to: $BACKUP_DIR/$backup_name"
 fi
 
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$UI_HELPER_MACOS_DIR"
-ditto "$ROBO_SERVER_APP_SOURCE" "$RESOURCES_DIR/token-workshed-roboserver.app"
 
-rm -rf "$ICON_ASSET_CATALOG" "$ICON_COMPILE_DIR"
-mkdir -p "$ICONSET_DIR" "$ICON_COMPILE_DIR"
-sips -z 16 16 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_16x16.png" >/dev/null
-sips -z 32 32 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_16x16@2x.png" >/dev/null
-sips -z 32 32 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_32x32.png" >/dev/null
-sips -z 64 64 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_32x32@2x.png" >/dev/null
-sips -z 128 128 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_128x128.png" >/dev/null
-sips -z 256 256 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_128x128@2x.png" >/dev/null
-sips -z 256 256 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_256x256.png" >/dev/null
-sips -z 512 512 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
-sips -z 512 512 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_512x512.png" >/dev/null
-sips -z 1024 1024 "$APP_ICON_SOURCE" --out "$ICONSET_DIR/icon_512x512@2x.png" >/dev/null
-cat >"$ICONSET_DIR/Contents.json" <<'JSON'
-{
-  "images": [
-    { "filename": "icon_16x16.png", "idiom": "mac", "scale": "1x", "size": "16x16" },
-    { "filename": "icon_16x16@2x.png", "idiom": "mac", "scale": "2x", "size": "16x16" },
-    { "filename": "icon_32x32.png", "idiom": "mac", "scale": "1x", "size": "32x32" },
-    { "filename": "icon_32x32@2x.png", "idiom": "mac", "scale": "2x", "size": "32x32" },
-    { "filename": "icon_128x128.png", "idiom": "mac", "scale": "1x", "size": "128x128" },
-    { "filename": "icon_128x128@2x.png", "idiom": "mac", "scale": "2x", "size": "128x128" },
-    { "filename": "icon_256x256.png", "idiom": "mac", "scale": "1x", "size": "256x256" },
-    { "filename": "icon_256x256@2x.png", "idiom": "mac", "scale": "2x", "size": "256x256" },
-    { "filename": "icon_512x512.png", "idiom": "mac", "scale": "1x", "size": "512x512" },
-    { "filename": "icon_512x512@2x.png", "idiom": "mac", "scale": "2x", "size": "512x512" }
-  ],
-  "info": { "author": "xcode", "version": 1 }
-}
-JSON
-xcrun actool \
+# The manager must travel with the app. The installer also places source under
+# Application Support for upgrades, but a fresh app launch must not depend on
+# an uninstalled source component or a developer checkout.
+APP_SOURCE_DIR="$RESOURCES_DIR/source"
+mkdir -p "$APP_SOURCE_DIR"
+COPYFILE_DISABLE=1 rsync -a \
+  --exclude "/.git" \
+  --exclude "/.venv/" --exclude "/venv/" --exclude "/__pycache__/" \
+  --exclude "/*.py[co]" --exclude "**/__pycache__/***" --exclude "**/*.py[co]" \
+  --exclude "/.DS_Store" --exclude "/.pytest_cache/" --exclude "/.ruff_cache/" \
+  --exclude "/tests/" --exclude "/examples/" --exclude "**/tests/" --exclude "**/examples/" \
+  --exclude "/*.egg-info/" --exclude "/.token-workshed-state/" \
+  --exclude "/.openclaw/" --exclude "/.codex/" --exclude "/.aws/" \
+  --exclude "/.ssh/" --exclude "/.gnupg/" --exclude "/node_modules/" \
+  --include "/docs/" --include "/docs/0.3.0/" --include "/docs/0.3.0/***" --exclude "/docs/**" \
+  --include "**/.env.example" --exclude "**/.env" --exclude "**/.env.*" \
+  --exclude "**/*.log" --exclude "**/.DS_Store" --exclude "._*" --exclude "**/._*" \
+  --exclude "/build/" --exclude "/dist/" --exclude "/release-candidate/" --exclude "/testdist*/" \
+  --exclude "/native-ui/target/" --exclude "/native-ui/vendor/" \
+  --exclude "/integrations/cypherclaw/" --exclude "/integrations/hermes/" \
+  --exclude "/integrations/openclaw" --exclude "/integrations/node-runtime/" \
+  --exclude "/memory/" --exclude "/AGENTS.md" --exclude "/BOOTSTRAP.md" \
+  --exclude "/HEARTBEAT.md" --exclude "/IDENTITY.md" --exclude "/MEMORY.md" \
+  --exclude "/SOUL.md" --exclude "/TOOLS.md" --exclude "/USER.md" \
+  "$ROOT_DIR/" "$APP_SOURCE_DIR/"
+
+if [[ ! -f "$APP_SOURCE_DIR/token_workshed_nextcore/desktop_ui.py" ]]; then
+  echo "Bundled manager source is incomplete: $APP_SOURCE_DIR" >&2
+  exit 1
+fi
+if find "$APP_SOURCE_DIR" \( -name '.venv' -o -name '.git' -o -name '._*' -o -name '.env' -o -name '*.pem' -o -name '*.p12' \) -print -quit | grep -q .; then
+  echo "Bundled manager source contains forbidden cache, metadata, or secret material." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/scripts/install_gpu_telemetry_authorization.sh" "$RESOURCES_DIR/install_gpu_telemetry_authorization.sh"
+cp "$ROOT_DIR/scripts/uninstall_gpu_telemetry_authorization.sh" "$RESOURCES_DIR/uninstall_gpu_telemetry_authorization.sh"
+chmod 644 "$RESOURCES_DIR/install_gpu_telemetry_authorization.sh" "$RESOURCES_DIR/uninstall_gpu_telemetry_authorization.sh"
+if [[ -d "$MIRAGE_SOURCE_DIR" ]]; then
+  mirage_build="$MIRAGE_SOURCE_DIR/.build"
+  mirage_bundle_source="$RESOURCES_DIR/mirage-source"
+  mirage_bundle_build="$mirage_bundle_source/.build"
+  mirage_kernel="$mirage_build/kernel-arm64"
+  mirage_instance_image="$mirage_build/mirage-alpine-3.24.4-aarch64-instance.cpio.gz"
+  mirage_instance_manifest="$mirage_build/mirage-alpine-3.24.4-aarch64-instance.manifest"
+  mirage_vz_helper_source="$MIRAGE_SOURCE_DIR/tools/macos-vz-instance/main.swift"
+  mirage_vz_entitlements="$MIRAGE_SOURCE_DIR/tools/macos-vz-smoke/MirageVirtualization.entitlements"
+  if [[ -r "$mirage_vz_helper_source" \
+      && -r "$mirage_vz_entitlements" \
+      && -r "$mirage_kernel/Image" \
+      && -r "$mirage_kernel/kernel.version" \
+      && -r "$mirage_kernel/kernel.config.sha256" \
+      && -r "$mirage_instance_image" \
+      && -r "$mirage_instance_manifest" ]]; then
+    mkdir -p "$mirage_bundle_build/kernel-arm64" \
+      "$mirage_bundle_source/tools/macos-vz-instance" \
+      "$mirage_bundle_source/kernel"
+    mkdir -p "$SWIFT_MODULE_CACHE_DIR" "$CLANG_MODULE_CACHE_DIR"
+    swiftc -swift-version 5 -O -framework Virtualization -parse-as-library \
+      -module-cache-path "$SWIFT_MODULE_CACHE_DIR" \
+      -Xcc "-fmodules-cache-path=$CLANG_MODULE_CACHE_DIR" \
+      "$mirage_vz_helper_source" -o "$mirage_bundle_build/mirage-vz-instance"
+    /usr/bin/codesign --force --sign - --entitlements "$mirage_vz_entitlements" \
+      "$mirage_bundle_build/mirage-vz-instance"
+    cp "$MIRAGE_SOURCE_DIR/go.mod" "$mirage_bundle_source/go.mod"
+    cp "$mirage_vz_helper_source" "$mirage_bundle_source/tools/macos-vz-instance/main.swift"
+    cp "$MIRAGE_SOURCE_DIR/kernel/build-arm64.sh" "$mirage_bundle_source/kernel/build-arm64.sh"
+    cp "$MIRAGE_SOURCE_DIR/kernel/Containerfile" "$mirage_bundle_source/kernel/Containerfile"
+    cp "$mirage_kernel/Image" "$mirage_bundle_build/kernel-arm64/Image"
+    cp "$mirage_kernel/kernel.version" "$mirage_bundle_build/kernel-arm64/kernel.version"
+    cp "$mirage_kernel/kernel.config.sha256" "$mirage_bundle_build/kernel-arm64/kernel.config.sha256"
+    cp "$mirage_instance_image" "$mirage_bundle_build/mirage-alpine-3.24.4-aarch64-instance.cpio.gz"
+    cp "$mirage_instance_manifest" "$mirage_bundle_build/mirage-alpine-3.24.4-aarch64-instance.manifest"
+    GOOS=darwin GOARCH=arm64 GOCACHE="$ROOT_DIR/build/mirage-go-cache" \
+      go -C "$MIRAGE_SOURCE_DIR" build -trimpath -buildvcs=false \
+      -ldflags='-buildid= -s -w' -o "$RESOURCES_DIR/mirage-execd" ./cmd/mirage-execd
+    chmod 500 "$RESOURCES_DIR/mirage-execd" "$mirage_bundle_build/mirage-vz-instance"
+    chmod 400 "$mirage_bundle_build/kernel-arm64/Image" \
+      "$mirage_bundle_build/kernel-arm64/kernel.version" \
+      "$mirage_bundle_build/kernel-arm64/kernel.config.sha256" \
+      "$mirage_bundle_build/mirage-alpine-3.24.4-aarch64-instance.cpio.gz" \
+      "$mirage_bundle_build/mirage-alpine-3.24.4-aarch64-instance.manifest"
+    echo "Bundled the local mirage.instance.v1 manager, Alpine Base image, kernel, disk builder context, and Virtualization helper."
+  else
+    echo "Mirage source found, but its signed helper or pinned Alpine/kernel assets are incomplete; this app build will keep Local Mirage unavailable."
+  fi
+else
+  echo "Mirage source checkout not found; this app build will keep Local Mirage unavailable."
+fi
+if [[ -d "$ROBO_SERVER_APP_SOURCE" ]]; then
+  ditto "$ROBO_SERVER_APP_SOURCE" "$RESOURCES_DIR/token-workshed-roboserver.app"
+else
+  echo "RoboServer bundle not found; continuing without the optional bundled RoboServer app."
+fi
+
+rm -rf "$ICON_STAGE_DIR" "$ICON_COMPILE_DIR"
+mkdir -p "$ICON_STAGE_DIR" "$ICON_COMPILE_DIR"
+ditto "$APP_ICON_COMPOSER_SOURCE" "$ICON_STAGE_DIR/AppIcon.icon"
+if ! xcrun actool \
+  "$ICON_STAGE_DIR/AppIcon.icon" \
   --compile "$ICON_COMPILE_DIR" \
-  --platform macosx \
-  --minimum-deployment-target 14.0 \
-  --target-device mac \
-  --app-icon AppIcon \
+  --output-format human-readable-text \
+  --notices \
+  --warnings \
   --output-partial-info-plist "$ICON_INFO_PLIST" \
-  "$ICON_ASSET_CATALOG" >/dev/null
-cp "$ICON_COMPILE_DIR/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
-cp "$ICON_COMPILE_DIR/Assets.car" "$RESOURCES_DIR/Assets.car"
+  --app-icon AppIcon \
+  --enable-on-demand-resources NO \
+  --development-region en \
+  --target-device mac \
+  --minimum-deployment-target "$MACOSX_DEPLOYMENT_TARGET" \
+  --platform macosx \
+  >"$ICON_STAGE_DIR/actool.log" 2>&1; then
+  tail -n 20 "$ICON_STAGE_DIR/actool.log" >&2
+fi
+
+if [[ -f "$ICON_COMPILE_DIR/AppIcon.icns" && -f "$ICON_COMPILE_DIR/Assets.car" ]]; then
+  cp "$ICON_COMPILE_DIR/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+  cp "$ICON_COMPILE_DIR/Assets.car" "$RESOURCES_DIR/Assets.car"
+else
+  previous_icon_resources=""
+  for candidate in "$BACKUP_DIR"/Token\ Workshed\ 0.3.0.app.*.bak/Contents/Resources; do
+    if [[ -f "$candidate/AppIcon.icns" && -f "$candidate/Assets.car" \
+          && "$candidate/AppIcon.icns" -nt "$APP_ICON_COMPOSER_SOURCE/icon.json" \
+          && ( -z "$previous_icon_resources" \
+               || "$candidate/AppIcon.icns" -nt "$previous_icon_resources/AppIcon.icns" ) ]]; then
+      previous_icon_resources="$candidate"
+    fi
+  done
+  if [[ -z "$previous_icon_resources" ]]; then
+    echo "Icon Composer did not produce app icon assets, and no current compiled icon is available." >&2
+    exit 1
+  fi
+  echo "Reusing the latest compiled icon matching the current Icon Composer source."
+  cp "$previous_icon_resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+  cp "$previous_icon_resources/Assets.car" "$RESOURCES_DIR/Assets.car"
+fi
 
 cp "$NATIVE_UI_SRC" "$NATIVE_UI_DEST"
 chmod +x "$NATIVE_UI_DEST"
@@ -116,9 +231,9 @@ cat >"$UI_HELPER_APP_PATH/Contents/Info.plist" <<PLIST
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>token-workshed NextCore</string>
+  <string>Token Workshed 0.3.0 UI</string>
   <key>CFBundleDisplayName</key>
-  <string>token-workshed NextCore</string>
+  <string>Token Workshed 0.3.0 UI</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -131,98 +246,15 @@ cat >"$UI_HELPER_APP_PATH/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-cat >"$MACOS_DIR/nextcore-runner" <<'LAUNCHER'
-#!/usr/bin/env bash
-set -euo pipefail
-
-MACOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_BUNDLE_PATH="$(cd "$MACOS_DIR/../.." && pwd)"
-DEV_SOURCE_DIR="$(cd "$MACOS_DIR/../../../.." && pwd)"
-APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$MACOS_DIR/../Info.plist")"
-APP_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$MACOS_DIR/../Info.plist")"
-INSTALLED_SOURCE_DIR="/Library/Application Support/token-workshed-nextcore/source"
-INSTALLED_PYTHON="/Library/Application Support/token-workshed-nextcore/runtime/.venv/bin/python3"
-
-# CUA Driver's embedded runtime uses this only as a diagnostic label; macOS
-# TCC attribution still comes from launching the Python process inside this app.
-export TOKEN_WORKSHED_APP_BUNDLE_ID="${TOKEN_WORKSHED_APP_BUNDLE_ID:-$APP_BUNDLE_ID}"
-export TOKEN_WORKSHED_NEXTCORE_APP_BUNDLE="${TOKEN_WORKSHED_NEXTCORE_APP_BUNDLE:-$APP_BUNDLE_PATH}"
-
-SOURCE_DIR="${TOKEN_WORKSHED_SOURCE_DIR:-}"
-if [[ -z "$SOURCE_DIR" ]]; then
-  if [[ -f "$DEV_SOURCE_DIR/token_workshed_nextcore/desktop_ui.py" ]]; then
-    SOURCE_DIR="$DEV_SOURCE_DIR"
-  else
-    SOURCE_DIR="$INSTALLED_SOURCE_DIR"
-  fi
-fi
-
-if [[ ! -f "$SOURCE_DIR/token_workshed_nextcore/desktop_ui.py" ]]; then
-  osascript -e "display dialog \"token-workshed NextCore source not found: $SOURCE_DIR\" buttons {\"OK\"} default button 1" >/dev/null 2>&1 || true
-  echo "token-workshed NextCore source not found: $SOURCE_DIR" >&2
-  exit 1
-fi
-
-export TOKEN_WORKSHED_NATIVE_UI_BIN="${TOKEN_WORKSHED_NATIVE_UI_BIN:-$MACOS_DIR/../Helpers/NextCore UI.app/Contents/MacOS/token-workshed-native-ui}"
-
-cd "$SOURCE_DIR"
-
-if [[ -n "${TOKEN_WORKSHED_PYTHON_BIN:-}" ]]; then
-  export PYTHONPATH="$SOURCE_DIR${PYTHONPATH:+:$PYTHONPATH}"
-  if [[ "${1:-}" == "--agent-scheduler" ]]; then
-    shift
-    exec "$TOKEN_WORKSHED_PYTHON_BIN" -m token_workshed_nextcore.agent.scheduler "$@"
-  fi
-  exec "$TOKEN_WORKSHED_PYTHON_BIN" -m token_workshed_nextcore.desktop_ui "$@"
-fi
-
-DEV_PYTHON="$DEV_SOURCE_DIR/.venv/bin/python"
-python_has_pinned_sglang() {
-  local candidate="$1"
-  [[ -x "$candidate" ]] || return 1
-  "$candidate" - <<'PY' >/dev/null 2>&1
-import sys
-import importlib.util
-from importlib.metadata import PackageNotFoundError, version
-
-try:
-    installed = version("sglang")
-except PackageNotFoundError:
-    raise SystemExit(1)
-has_runtime = importlib.util.find_spec("sglang") is not None
-raise SystemExit(
-    0
-    if installed == "0.5.22" and sys.version_info[:2] == (3, 12) and has_runtime
-    else 1
-)
-PY
-}
-
-if python_has_pinned_sglang "$DEV_PYTHON"; then
-  export PYTHONPATH="$SOURCE_DIR${PYTHONPATH:+:$PYTHONPATH}"
-  if [[ "${1:-}" == "--agent-scheduler" ]]; then
-    shift
-    exec "$DEV_PYTHON" -m token_workshed_nextcore.agent.scheduler "$@"
-  fi
-  exec "$DEV_PYTHON" -m token_workshed_nextcore.desktop_ui "$@"
-fi
-
-if python_has_pinned_sglang "$INSTALLED_PYTHON"; then
-  export PYTHONPATH="$SOURCE_DIR${PYTHONPATH:+:$PYTHONPATH}"
-  if [[ "${1:-}" == "--agent-scheduler" ]]; then
-    shift
-    exec "$INSTALLED_PYTHON" -m token_workshed_nextcore.agent.scheduler "$@"
-  fi
-  exec "$INSTALLED_PYTHON" -m token_workshed_nextcore.desktop_ui "$@"
-fi
-
-echo "No Python 3.12 runtime with pinned SGLang 0.5.22 was found." >&2
-echo "Install the NextCore runtime or set TOKEN_WORKSHED_PYTHON_BIN explicitly." >&2
-exit 1
-LAUNCHER
-chmod +x "$MACOS_DIR/nextcore-runner"
-swiftc -target arm64-apple-macosx14.0 -O -module-cache-path "$ROOT_DIR/build/swift-module-cache" "$LAUNCHER_SRC" -o "$MACOS_DIR/nextcore"
-chmod +x "$MACOS_DIR/nextcore"
+swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O \
+  -module-cache-path "$SWIFT_MODULE_CACHE_DIR" \
+  -Xcc "-fmodules-cache-path=$CLANG_MODULE_CACHE_DIR" \
+  "$BACKEND_RUNNER_SRC" -o "$MACOS_DIR/workshed-runner"
+swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx14.0 -O \
+  -module-cache-path "$SWIFT_MODULE_CACHE_DIR" \
+  -Xcc "-fmodules-cache-path=$CLANG_MODULE_CACHE_DIR" \
+  "$LAUNCHER_SRC" -o "$MACOS_DIR/workshed"
+chmod +x "$MACOS_DIR/workshed"
 printf 'APPL????' > "$APP_PATH/Contents/PkgInfo"
 
 cat >"$APP_PATH/Contents/Info.plist" <<PLIST
@@ -233,21 +265,23 @@ cat >"$APP_PATH/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleExecutable</key>
-  <string>nextcore</string>
+  <string>workshed</string>
   <key>CFBundleIdentifier</key>
   <string>${APP_BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>token-workshed NextCore</string>
+  <string>Token Workshed 0.3.0</string>
   <key>CFBundleDisplayName</key>
-  <string>token-workshed NextCore</string>
+  <string>Token Workshed 0.3.0</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
   <string>${APP_VERSION}</string>
+  <key>TokenWorkshedBuildKind</key>
+  <string>${APP_BUILD_KIND}</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIconName</key>
@@ -256,10 +290,10 @@ cat >"$APP_PATH/Contents/Info.plist" <<PLIST
   <array>
     <dict>
       <key>CFBundleURLName</key>
-      <string>token-workshed NextCore IDE launcher</string>
+      <string>Token Workshed 0.3.0 IDE launcher</string>
       <key>CFBundleURLSchemes</key>
       <array>
-        <string>tokenworkshednextcore</string>
+        <string>tokenworkshedworkshed030</string>
       </array>
     </dict>
   </array>
@@ -273,6 +307,15 @@ cat >"$APP_PATH/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+if [[ "$APP_BUILD_KIND" == "isolated-test" ]]; then
+  /usr/libexec/PlistBuddy -c "Add :LSEnvironment dict" "$APP_PATH/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :LSEnvironment:TOKEN_WORKSHED_INSTALL_ROOT string $ISOLATED_DATA_ROOT/support" "$APP_PATH/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :LSEnvironment:TOKEN_WORKSHED_AGENT_DATA_DIR string $ISOLATED_DATA_ROOT/agent" "$APP_PATH/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :LSEnvironment:TOKEN_WORKSHED_DESKTOP_STATE_PATH string $ISOLATED_DATA_ROOT/desktop-state.json" "$APP_PATH/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :LSEnvironment:TOKEN_WORKSHED_WORKSHED_ROOT string $ISOLATED_DATA_ROOT/workshed" "$APP_PATH/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :LSEnvironment:XDG_DATA_HOME string $ISOLATED_DATA_ROOT/xdg" "$APP_PATH/Contents/Info.plist"
+fi
+
 # The Swift launcher is linked with a temporary ad-hoc signature, while this
 # script writes Info.plist and nested executables afterward. Seal the finished
 # local bundle so Launch Services can verify its executable and metadata.
@@ -285,7 +328,7 @@ if [[ "${TOKEN_WORKSHED_SKIP_IDE_COMPANION:-0}" == "1" ]]; then
   echo "Skipping IDE Companion bundle as requested."
 else
   if [[ -e "$COMPANION_APP_PATH" ]]; then
-    companion_backup_name="token-workshed NextCore IDE.app.$(date +%Y%m%d-%H%M%S).bak"
+    companion_backup_name="Token Workshed 0.3.0 IDE.app.$(date +%Y%m%d-%H%M%S).bak"
     mv "$COMPANION_APP_PATH" "$BACKUP_DIR/$companion_backup_name"
     echo "Moved existing companion bundle to: $BACKUP_DIR/$companion_backup_name"
   fi
@@ -294,23 +337,11 @@ mkdir -p "$COMPANION_MACOS_DIR" "$COMPANION_RESOURCES_DIR"
 cp "$NATIVE_UI_SRC" "$COMPANION_MACOS_DIR/token-workshed-native-ui"
 chmod +x "$COMPANION_MACOS_DIR/token-workshed-native-ui"
 
-cat >"$COMPANION_MACOS_DIR/nextcore-ide-runner" <<'COMPANION_LAUNCHER'
-#!/usr/bin/env bash
-set -euo pipefail
-
-MACOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-API_BASE="${TOKEN_WORKSHED_IDE_API_BASE:-http://127.0.0.1:7872}"
-SERVER_URL="${TOKEN_WORKSHED_IDE_SERVER_URL:-http://127.0.0.1:8010}"
-exec "$MACOS_DIR/token-workshed-native-ui" \
-  --api-base "$API_BASE" \
-  --server-url "$SERVER_URL" \
-  --initial-page chat \
-  --ide-companion \
-  "$@"
-COMPANION_LAUNCHER
-chmod +x "$COMPANION_MACOS_DIR/nextcore-ide-runner"
-swiftc -target arm64-apple-macosx14.0 -O -module-cache-path "$ROOT_DIR/build/swift-module-cache" "$LAUNCHER_SRC" -o "$COMPANION_MACOS_DIR/nextcore-ide"
-chmod +x "$COMPANION_MACOS_DIR/nextcore-ide"
+swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O \
+  -module-cache-path "$SWIFT_MODULE_CACHE_DIR" \
+  -Xcc "-fmodules-cache-path=$CLANG_MODULE_CACHE_DIR" \
+  "$COMPANION_LAUNCHER_SRC" -o "$COMPANION_MACOS_DIR/workshed-ide"
+chmod +x "$COMPANION_MACOS_DIR/workshed-ide"
 printf 'APPL????' > "$COMPANION_APP_PATH/Contents/PkgInfo"
 
 cat >"$COMPANION_APP_PATH/Contents/Info.plist" <<COMPANION_PLIST
@@ -321,15 +352,15 @@ cat >"$COMPANION_APP_PATH/Contents/Info.plist" <<COMPANION_PLIST
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleExecutable</key>
-  <string>nextcore-ide</string>
+  <string>workshed-ide</string>
   <key>CFBundleIdentifier</key>
   <string>${COMPANION_BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>token-workshed NextCore IDE</string>
+  <string>Token Workshed 0.3.0 IDE</string>
   <key>CFBundleDisplayName</key>
-  <string>token-workshed NextCore IDE</string>
+  <string>Token Workshed 0.3.0 IDE</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

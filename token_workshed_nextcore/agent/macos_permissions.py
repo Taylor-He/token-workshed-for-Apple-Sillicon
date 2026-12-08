@@ -1,4 +1,4 @@
-"""macOS privacy-permission requests owned by the NextCore app process."""
+"""macOS privacy-permission requests owned by the Token Workshed app process."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def _request_accessibility_permission() -> bool:
 
 
 def _request_screen_recording_permission() -> bool:
-    """Request Screen Recording access for the responsible NextCore app."""
+    """Request Screen Recording access for the responsible Token Workshed app."""
     core_graphics = ctypes.CDLL(
         "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
     )
@@ -74,7 +74,7 @@ def _request_screen_recording_permission() -> bool:
 def request_computer_use_permissions() -> None:
     """Request the two macOS grants needed before starting CUA Driver.
 
-    The calls run in NextCore's Python app process before the managed driver
+    The calls run in the Token Workshed Python app process before the managed driver
     starts. A false result can mean that the macOS prompt is still waiting for
     the user; the app must stop this action and let them grant access first.
     """
@@ -97,9 +97,9 @@ def request_computer_use_permissions() -> None:
     if failures:
         missing = " and ".join(failures)
         raise MacOSPermissionRequiredError(
-            f"NextCore needs {missing} permission for computer control. macOS has "
-            "not granted the required access yet. Enable Token Workshed NextCore "
+            f"Token Workshed 0.3.0 needs {missing} permission for computer control. macOS has "
+            "not granted the required access yet. Enable Token Workshed 0.3.0 "
             "in System Settings > Privacy & Security > Accessibility and "
             "Screen & System Audio Recording. After changing access, quit and "
-            "reopen NextCore so macOS applies the grant."
+            "reopen Token Workshed 0.3.0 so macOS applies the grant."
         )

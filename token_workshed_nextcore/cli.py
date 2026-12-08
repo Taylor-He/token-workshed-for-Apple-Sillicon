@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NextCore command line: serve and benchmark through SGLang."""
+"""Token Workshed command line: serve and benchmark through SGLang."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from .sglang_runtime import server_command
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="token-workshed-nextcore")
+    parser = argparse.ArgumentParser(prog="token-workshed")
     sub = parser.add_subparsers(dest="action", required=True)
     serve = sub.add_parser("serve", help="Start a local SGLang server")
     serve.add_argument("model")

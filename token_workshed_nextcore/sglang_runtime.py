@@ -148,19 +148,19 @@ def server_command(
 
 def _require_metal_device(backend: str) -> None:
     if sys.platform != "darwin" or platform.machine().lower() not in {"arm64", "aarch64"}:
-        raise SystemExit("NextCore SGLang local runtimes require Apple Silicon macOS.")
+        raise SystemExit("Token Workshed 0.3.0 SGLang local runtimes require Apple Silicon macOS.")
     try:
         import torch
 
         mps_available = bool(torch.backends.mps.is_available())
     except Exception as exc:
         raise SystemExit(
-            "NextCore could not initialize PyTorch MPS for the SGLang runtime."
+            "Token Workshed 0.3.0 could not initialize PyTorch MPS for the SGLang runtime."
         ) from exc
     if not mps_available:
         raise SystemExit(
             "SGLang cannot start because this process has no accessible Metal/MPS device. "
-            "Run NextCore in an interactive macOS session with Apple Silicon GPU access."
+            "Run Token Workshed 0.3.0 in an interactive macOS session with Apple Silicon GPU access."
         )
     if backend == "mlx":
         try:
@@ -168,7 +168,7 @@ def _require_metal_device(backend: str) -> None:
 
             mlx_available = bool(mx.metal.is_available())
         except Exception as exc:
-            raise SystemExit("NextCore could not initialize the SGLang MLX backend.") from exc
+            raise SystemExit("Token Workshed 0.3.0 could not initialize the SGLang MLX backend.") from exc
         if not mlx_available:
             raise SystemExit(
                 "SGLang MLX cannot start because this process has no accessible Metal device."
@@ -185,7 +185,7 @@ def main() -> None:
         ) from exc
     if installed_version != SGLANG_VERSION:
         raise SystemExit(
-            f"NextCore requires SGLang Runtime {SGLANG_VERSION}; "
+            f"Token Workshed 0.3.0 requires SGLang Runtime {SGLANG_VERSION}; "
             f"found {installed_version}. Reinstall the pinned runtime."
         )
     parser = argparse.ArgumentParser(add_help=False)

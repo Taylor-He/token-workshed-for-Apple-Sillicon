@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-DeepSeek tool call parser for Token Workshed NextCore.
+DeepSeek tool call parser for Token Workshed 0.3.0.
 
 Handles DeepSeek V3 and R1 tool calling formats:
 - <｜tool▁calls▁begin｜>...<｜tool▁calls▁end｜> wrapper

@@ -150,6 +150,21 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for SidebarIcon {
                 frame.stroke(&Path::line(p(7.2, 5.0), p(9.0, 5.0)), stroke);
                 frame.stroke(&Path::line(p(9.0, 5.0), p(9.0, 6.8)), stroke);
             }
+            Page::Crew => {
+                frame.stroke(&Path::circle(p(12.0, 8.0), 3.0 * scale), stroke);
+                frame.stroke(&Path::circle(p(5.7, 10.0), 2.1 * scale), stroke);
+                frame.stroke(&Path::circle(p(18.3, 10.0), 2.1 * scale), stroke);
+                frame.stroke(
+                    &Path::new(|b| {
+                        b.move_to(p(6.2, 19.0));
+                        b.quadratic_curve_to(p(6.5, 13.7), p(12.0, 13.7));
+                        b.quadratic_curve_to(p(17.5, 13.7), p(17.8, 19.0));
+                    }),
+                    stroke,
+                );
+                frame.stroke(&Path::line(p(2.5, 18.0), p(3.0, 15.4)), stroke);
+                frame.stroke(&Path::line(p(21.5, 18.0), p(21.0, 15.4)), stroke);
+            }
             Page::Runtime => {
                 frame.stroke(
                     &Path::rounded_rectangle(p(3.5, 4.5), sz(17.0, 4.4), rr(1.2)),

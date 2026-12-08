@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Hermes/Nous tool call parser for Token Workshed NextCore.
+Hermes/Nous tool call parser for Token Workshed 0.3.0.
 
 Handles Hermes-style tool calling format used by NousResearch models.
 """

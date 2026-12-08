@@ -37,20 +37,20 @@ def desktop_state_file() -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
     if sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "token-workshed-nextcore"
+        base = Path.home() / "Library" / "Application Support" / "token-workshed-0.3.0"
     elif os.name == "nt":
         appdata = os.environ.get("APPDATA")
         base = (
-            Path(appdata) / "token-workshed-nextcore"
+            Path(appdata) / "token-workshed-0.3.0"
             if appdata
-            else Path.home() / ".token-workshed-nextcore"
+            else Path.home() / ".token-workshed-0.3.0"
         )
     else:
         xdg = os.environ.get("XDG_CONFIG_HOME")
         base = (
-            Path(xdg) / "token-workshed-nextcore"
+            Path(xdg) / "token-workshed-0.3.0"
             if xdg
-            else Path.home() / ".config" / "token-workshed-nextcore"
+            else Path.home() / ".config" / "token-workshed-0.3.0"
         )
     base.mkdir(parents=True, exist_ok=True)
     return base / "desktop_state.json"

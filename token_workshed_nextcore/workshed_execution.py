@@ -11,11 +11,14 @@ import argparse
 import csv
 import json
 import math
+import os
 import random
+import shutil
 import sys
 import time
 import urllib.error
 import urllib.request
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -468,10 +471,199 @@ def evaluate_lm(config: dict[str, Any]) -> dict[str, Any]:
     return {"path": str(output_dir / "report.json"), "report": report}
 
 
+def _model_tree_bytes(path: Path) -> int:
+    total = 0
+    for item in path.rglob("*"):
+        if item.is_file():
+            total += item.stat().st_size
+    return total
+
+
+def _mlx_local_model(path_value: Any, *, label: str) -> Path:
+    value = str(path_value or "").strip()
+    if not value:
+        raise ValueError(f"{label} needs a selected local model.")
+    if "://" in value:
+        raise ValueError("MLX quantization and smoke tests accept local model folders only.")
+    path = Path(value).expanduser()
+    if not path.is_absolute() or not path.is_dir() or not (path / "config.json").is_file():
+        raise ValueError(f"{label} must point to a local model folder containing config.json.")
+    if not any(item.is_file() and item.suffix == ".safetensors" for item in path.iterdir()):
+        raise ValueError(f"{label} needs local safetensors weights in the model folder.")
+    return path.resolve()
+
+
+def _is_qwen3_model(model_path: Path) -> bool:
+    """Detect Qwen3 from model metadata, including content-addressed artifacts."""
+    config = read_json(model_path / "config.json", {})
+    if not isinstance(config, dict):
+        return False
+    model_type = str(config.get("model_type", "")).casefold()
+    architectures = config.get("architectures", [])
+    if not isinstance(architectures, list):
+        architectures = []
+    return "qwen3" in model_type or any("qwen3" in str(value).casefold() for value in architectures)
+
+
+def _hide_reasoning_sections(text: str) -> str:
+    """Remove tagged private reasoning; an unclosed section is hidden to EOF."""
+    import re
+
+    parts: list[str] = []
+    cursor = 0
+    while True:
+        opening = re.search(r"<think\s*>", text[cursor:], flags=re.IGNORECASE)
+        if opening is None:
+            parts.append(text[cursor:])
+            break
+        start = cursor + opening.start()
+        parts.append(text[cursor:start])
+        body_start = cursor + opening.end()
+        closing = re.search(r"</think\s*>", text[body_start:], flags=re.IGNORECASE)
+        if closing is None:
+            break
+        cursor = body_start + closing.end()
+    return "".join(parts).strip()
+
+
+def quantize_mlx(config: dict[str, Any], config_path: Path) -> dict[str, Any]:
+    source = _mlx_local_model(config.get("source_model_path"), label="The quantization step")
+    output_text = str(config.get("output_path", "")).strip()
+    output = Path(output_text).expanduser()
+    if not output.is_absolute():
+        raise ValueError("The quantized output path must be absolute.")
+    workspace = config_path.parent.resolve()
+    output_parent = output.parent.resolve()
+    if output_parent != workspace:
+        raise ValueError("The quantized model must be written into this Work Order run's private workspace.")
+    output = output_parent / output.name
+    if output == source or output in source.parents or source in output.parents:
+        raise ValueError("The quantized output must remain separate from the source model.")
+    if output.exists():
+        raise FileExistsError("The quantized output already exists; choose a new output name.")
+
+    source_config = read_json(source / "config.json", {})
+    if not isinstance(source_config, dict):
+        raise ValueError("The selected source model has an invalid config.json.")
+    if source_config.get("quantization") or source_config.get("quantization_config"):
+        raise ValueError("Choose an unquantized source model; this step will not quantize an MLX artifact again.")
+    bits = config.get("bits")
+    group_size = config.get("group_size")
+    mode = str(config.get("mode", ""))
+    if isinstance(bits, bool) or bits not in {2, 3, 4, 6, 8}:
+        raise ValueError("Choose a supported quantization bit width (2, 3, 4, 6, or 8).")
+    if isinstance(group_size, bool) or group_size not in {32, 64, 128, 256}:
+        raise ValueError("Choose a supported quantization group size (32, 64, 128, or 256).")
+    if mode not in {"affine", "mxfp4"} or (mode == "mxfp4" and bits != 4):
+        raise ValueError("Choose affine quantization or 4-bit mxfp4.")
+
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    try:
+        from mlx_lm.convert import convert
+
+        convert(
+            hf_path=str(source),
+            mlx_path=str(output),
+            quantize=True,
+            q_group_size=int(group_size),
+            q_bits=int(bits),
+            q_mode=mode,
+            trust_remote_code=False,
+        )
+        if not output.is_dir() or not (output / "config.json").is_file():
+            raise RuntimeError("MLX conversion did not produce a complete model folder.")
+        if not any(item.is_file() and item.suffix == ".safetensors" for item in output.iterdir()):
+            raise RuntimeError("MLX conversion completed without safetensors weights.")
+        if any(item.is_symlink() for item in output.rglob("*")):
+            raise RuntimeError("The MLX artifact contains an external file link; refusing to register it.")
+        output_config = read_json(output / "config.json", {})
+        quantization = output_config.get("quantization") if isinstance(output_config, dict) else None
+        if not isinstance(quantization, dict) or int(quantization.get("bits", -1)) != int(bits):
+            raise RuntimeError("The output model config does not record the requested MLX quantization.")
+        source_bytes = _model_tree_bytes(source)
+        output_bytes = _model_tree_bytes(output)
+        reduction_bytes = source_bytes - output_bytes
+        reduction_percent = round((reduction_bytes / source_bytes) * 100, 2) if source_bytes else 0.0
+        return {
+            "path": str(output),
+            "source_bytes": source_bytes,
+            "output_bytes": output_bytes,
+            "reduction_bytes": reduction_bytes,
+            "reduction_percent": reduction_percent,
+            "smaller": output_bytes < source_bytes,
+            "bits": int(bits),
+            "group_size": int(group_size),
+            "mode": mode,
+        }
+    except Exception as exc:
+        # Only remove this run's new output, never the selected source model.
+        if output.exists() and output != source and output_parent == workspace:
+            with suppress(Exception):
+                shutil.rmtree(output)
+        message = str(exc)
+        if "No Metal device available" in message or "Metal device" in message:
+            raise RuntimeError("MLX could not access the Apple GPU (Metal). Run this from the macOS App session.") from exc
+        raise
+
+
+def mlx_smoke_test(config: dict[str, Any]) -> dict[str, Any]:
+    model_path = _mlx_local_model(config.get("model_path"), label="The MLX smoke test")
+    prompt = str(config.get("prompt", "")).strip()
+    max_tokens = config.get("max_new_tokens")
+    if not prompt:
+        raise ValueError("Enter a short prompt for the MLX smoke test.")
+    if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 1 <= max_tokens <= 64:
+        raise ValueError("The MLX smoke test token limit must be between 1 and 64.")
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    try:
+        from mlx_lm import generate, load
+
+        model, tokenizer = load(str(model_path), lazy=False)
+        apply_template = getattr(tokenizer, "apply_chat_template", None)
+        if callable(apply_template) and getattr(tokenizer, "chat_template", None):
+            template_options: dict[str, Any] = {
+                "tokenize": False,
+                "add_generation_prompt": True,
+            }
+            # Qwen3 defaults to emitting a chain-of-thought section. This step
+            # is a user-facing smoke test, so request a direct answer while
+            # leaving other model families' chat templates untouched.
+            if _is_qwen3_model(model_path):
+                template_options["enable_thinking"] = False
+            prompt = str(
+                apply_template(
+                    [{"role": "user", "content": prompt}],
+                    **template_options,
+                )
+            )
+        result = str(
+            # The installed mlx_lm.generate wrapper forwards unknown keywords
+            # directly to generate_step, whose current API has no `temp` arg.
+            # Its default sampler is greedy argmax, which is deterministic.
+            generate(model, tokenizer, prompt=prompt, max_tokens=max_tokens, verbose=False)
+            or ""
+        ).strip()
+        result = _hide_reasoning_sections(result)
+        if not result:
+            raise RuntimeError(
+                "The loaded MLX model returned no user-facing answer after hidden reasoning was removed."
+            )
+        return {"model_path": str(model_path), "output": result[:4000], "engine": "MLX", "loaded": True}
+    except Exception as exc:
+        message = str(exc)
+        if "No Metal device available" in message or "Metal device" in message:
+            raise RuntimeError("MLX could not access the Apple GPU (Metal). Run this from the macOS App session.") from exc
+        raise
+
+
 def run_action(action: str, config_path: Path) -> dict[str, Any]:
-    if action in {"train-sft", "train-lora", "train-qlora", "train-dora", "train-full", "train-dpo", "train-logits-distill", "fuse-adapter", "quantize-mlx"}:
+    if action in {"train-sft", "train-lora", "train-qlora", "train-dora", "train-full", "train-dpo", "train-logits-distill", "fuse-adapter"}:
         raise ValueError(
-            f"Workshed action '{action}' was removed from SGLang-only NextCore."
+            f"Workshed action '{action}' was removed from Token Workshed 0.3.0."
         )
     config = read_json(config_path, {})
     if not isinstance(config, dict):
@@ -484,6 +676,10 @@ def run_action(action: str, config_path: Path) -> dict[str, Any]:
         return evaluate_loss(config)
     if action == "evaluate-lm":
         return evaluate_lm(config)
+    if action == "quantize-mlx":
+        return quantize_mlx(config, config_path)
+    if action == "mlx-smoke-test":
+        return mlx_smoke_test(config)
     raise ValueError(f"Unknown Workshed execution action: {action}")
 
 
@@ -496,6 +692,8 @@ def main() -> int:
             "generate-teacher",
             "evaluate-loss",
             "evaluate-lm",
+            "quantize-mlx",
+            "mlx-smoke-test",
         ],
     )
     parser.add_argument("config", type=Path)

@@ -145,4 +145,4 @@ def test_mcp_gateway_does_not_expose_agent_tools_to_external_clients(
             },
         )
         assert call.status_code == 403
-        assert "only from NextCore chat" in call.json()["detail"]
+        assert "only from Workshed-Agent chat" in call.json()["detail"]

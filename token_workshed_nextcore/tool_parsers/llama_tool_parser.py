@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Llama tool call parser for Token Workshed NextCore.
+Llama tool call parser for Token Workshed 0.3.0.
 
 Handles Llama's tool calling format:
 - XML style: <function=name>{"arg": "value"}</function>

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Text chat through Token Workshed NextCore's SGLang OpenAI API.
+"""Text chat through Token Workshed 0.3.0's SGLang OpenAI API.
 
-Start a model with ``token-workshed-nextcore serve MODEL --port 8010`` and run
-this script. Set ``TOKEN_WORKSHED_NEXTCORE_BASE_URL`` or
-``TOKEN_WORKSHED_NEXTCORE_MODEL_ID`` to override the detected defaults.
+Start a model with ``token-workshed serve MODEL --port 8010`` and run this
+script. Set ``TOKEN_WORKSHED_BASE_URL`` or ``TOKEN_WORKSHED_MODEL_ID`` to
+override the detected defaults. The legacy NextCore-specific environment
+variables remain accepted as fallbacks.
 """
 
 import os
@@ -12,14 +13,21 @@ from openai import OpenAI
 
 client = OpenAI(
     base_url=os.environ.get(
-        "TOKEN_WORKSHED_NEXTCORE_BASE_URL", "http://127.0.0.1:8010/v1"
+        "TOKEN_WORKSHED_BASE_URL",
+        os.environ.get(
+            "TOKEN_WORKSHED_NEXTCORE_BASE_URL", "http://127.0.0.1:8010/v1"
+        ),
     ),
     api_key="not-needed",
 )
 available_models = client.models.list().data
 if not available_models:
-    raise SystemExit("NextCore returned no available models from /v1/models.")
-MODEL_ID = os.environ.get("TOKEN_WORKSHED_NEXTCORE_MODEL_ID") or available_models[0].id
+    raise SystemExit("Token Workshed 0.3.0 returned no models from /v1/models.")
+MODEL_ID = (
+    os.environ.get("TOKEN_WORKSHED_MODEL_ID")
+    or os.environ.get("TOKEN_WORKSHED_NEXTCORE_MODEL_ID")
+    or available_models[0].id
+)
 
 print("=" * 60)
 print("OpenAI API Demo - Text Chat")

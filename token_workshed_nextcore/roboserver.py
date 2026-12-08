@@ -70,7 +70,10 @@ def connection_credentials() -> dict[str, Any]:
 
 
 def _source_root() -> Path:
-    configured = str(os.environ.get("TOKEN_WORKSHED_NEXTCORE_SOURCE", "")).strip()
+    configured = str(
+        os.environ.get("TOKEN_WORKSHED_SOURCE_DIR")
+        or os.environ.get("TOKEN_WORKSHED_NEXTCORE_SOURCE", "")
+    ).strip()
     if configured:
         return Path(configured).expanduser().resolve()
     package_root = Path(__file__).resolve().parent.parent
@@ -138,9 +141,9 @@ def ensure_runtime() -> Path:
     if not python.exists():
         subprocess.run([base_python, "-m", "venv", str(venv_root)], check=True, timeout=120)
     env = os.environ.copy()
-    env["TOKEN_WORKSHED_NEXTCORE_PYTHON"] = str(python)
-    env["TOKEN_WORKSHED_NEXTCORE_SGLANG_ROOT"] = str(data_dir() / "sglang-v0.5.22")
-    env["TOKEN_WORKSHED_NEXTCORE_SOURCE"] = str(source)
+    env["TOKEN_WORKSHED_PYTHON"] = str(python)
+    env["TOKEN_WORKSHED_SGLANG_ROOT"] = str(data_dir() / "sglang-v0.5.22")
+    env["TOKEN_WORKSHED_SOURCE_DIR"] = str(source)
     # Install the app dependencies first, then restore the exact SGLang pin.
     subprocess.run([str(python), "-m", "pip", "install", "-e", str(source)], check=True, env=env, timeout=1800)
     subprocess.run(["/bin/bash", str(installer)], check=True, env=env, timeout=1800)
@@ -186,8 +189,11 @@ def install_launch_agent() -> dict[str, Any]:
         "TOKEN_WORKSHED_MANAGER_TOKEN": _secret("manager-token"),
         "TOKEN_WORKSHED_AGENT_UI_TOKEN": _secret("agent-token"),
     }
-    if str(os.environ.get("TOKEN_WORKSHED_NEXTCORE_SOURCE", "")).strip():
-        environment["TOKEN_WORKSHED_NEXTCORE_SOURCE"] = str(_source_root())
+    if str(
+        os.environ.get("TOKEN_WORKSHED_SOURCE_DIR")
+        or os.environ.get("TOKEN_WORKSHED_NEXTCORE_SOURCE", "")
+    ).strip():
+        environment["TOKEN_WORKSHED_SOURCE_DIR"] = str(_source_root())
     plist: dict[str, Any] = {
         "Label": LAUNCH_AGENT_LABEL,
         "ProgramArguments": [str(runner), "--serve"],

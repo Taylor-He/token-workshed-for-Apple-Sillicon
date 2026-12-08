@@ -20,18 +20,18 @@ mod platform {
             let status_item: *mut Object = msg_send![status_bar, statusItemWithLength: -1.0f64];
             let button: *mut Object = msg_send![status_item, button];
             if !button.is_null() {
-                let tooltip = ns_string("token-workshed NextCore");
+                let tooltip = ns_string("Token Workshed 0.3.0");
                 let _: () = msg_send![button, setTitle: ns_string("")];
                 let _: () = msg_send![button, setImage: status_icon()];
                 let _: () = msg_send![button, setToolTip: tooltip];
             }
 
             let menu: *mut Object = msg_send![class!(NSMenu), new];
-            let open_item = menu_item("Open token-workshed NextCore", sel!(onOpen:), delegate);
+            let open_item = menu_item("Open Token Workshed 0.3.0", sel!(onOpen:), delegate);
             let _: () = msg_send![menu, addItem: open_item];
             let separator: *mut Object = msg_send![class!(NSMenuItem), separatorItem];
             let _: () = msg_send![menu, addItem: separator];
-            let quit_item = menu_item("Quit token-workshed NextCore", sel!(onQuit:), delegate);
+            let quit_item = menu_item("Quit Token Workshed 0.3.0", sel!(onQuit:), delegate);
             let _: () = msg_send![menu, addItem: quit_item];
             let _: () = msg_send![status_item, setMenu: menu];
 

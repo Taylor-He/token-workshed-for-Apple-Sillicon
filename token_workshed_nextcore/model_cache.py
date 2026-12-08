@@ -37,7 +37,7 @@ def _snapshot_index(root: str, time_bucket: int) -> dict[str, tuple[str, str]]:
 
 
 def invalidate_local_snapshot_cache() -> None:
-    """Drop cached Hub metadata after NextCore downloads or deletes a checkpoint."""
+    """Drop cached Hub metadata after Token Workshed 0.3.0 downloads or deletes a checkpoint."""
     _snapshot_index.cache_clear()
 
 

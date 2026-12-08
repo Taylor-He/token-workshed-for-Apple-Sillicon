@@ -1,9 +1,9 @@
-const SETTINGS_KEY = "token_workshed_nextcore_css_svg_ui_settings_v1";
-const CHAT_MEMORY_KEY = "token_workshed_nextcore_css_svg_chat_memory_v1";
-const CHAT_SESSIONS_KEY = "token_workshed_nextcore_css_svg_chat_sessions_v1";
-const CHAT_ACTIVE_ID_KEY = "token_workshed_nextcore_css_svg_chat_active_id_v1";
-const MODEL_PREF_KEY = "token_workshed_nextcore_css_svg_model_pref_v1";
-const MANAGER_TOKEN_KEY = "token_workshed_nextcore_css_svg_manager_token_v1";
+const SETTINGS_KEY = "token_workshed_030_css_svg_ui_settings_v1";
+const CHAT_MEMORY_KEY = "token_workshed_030_css_svg_chat_memory_v1";
+const CHAT_SESSIONS_KEY = "token_workshed_030_css_svg_chat_sessions_v1";
+const CHAT_ACTIVE_ID_KEY = "token_workshed_030_css_svg_chat_active_id_v1";
+const MODEL_PREF_KEY = "token_workshed_030_css_svg_model_pref_v1";
+const MANAGER_TOKEN_KEY = "token_workshed_030_css_svg_manager_token_v1";
 const EMPTY_RESPONSE_SENTINEL = "__NEXTCORE_EMPTY_RESPONSE__";
 const MAX_MEDIA_ITEMS = 4;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -94,9 +94,9 @@ const I18N_EXTRA = {
     "Server Mode": "服务模式",
     "Manager API Token": "管理接口令牌",
     "Only required when desktop manager auth is enabled.": "仅在启用桌面管理鉴权时需要。",
-    "Closing the desktop window keeps token-workshed NextCore running in status bar tray.": "关闭桌面窗口后，token-workshed NextCore 会继续在状态栏托盘中运行。",
+    "Closing the desktop window keeps Token Workshed 0.3.0 running in status bar tray.": "关闭桌面窗口后，Token Workshed 0.3.0 会继续在状态栏托盘中运行。",
     "Server mode controls request routing and background running behavior.": "服务模式控制请求路由和后台运行行为。",
-    "When enabled in desktop app, closing the window keeps token-workshed NextCore running in background.": "在桌面版中开启后，关闭窗口也会让 token-workshed NextCore 保持后台运行。",
+    "When enabled in desktop app, closing the window keeps Token Workshed 0.3.0 running in background.": "在桌面版中开启后，关闭窗口也会让 Token Workshed 0.3.0 保持后台运行。",
     "Server mode is ON. UI requests are enabled, and closing window keeps background service alive.": "服务模式已开启：允许 UI 请求，且关闭窗口后服务保持后台运行。",
     "Server mode is OFF. UI requests are paused, and closing window will stop the app.": "服务模式已关闭：暂停 UI 请求，且关闭窗口会停止应用。",
     "Max Tokens": "最大 Tokens",
@@ -4222,7 +4222,7 @@ function renderChat(options = {}) {
   if (!state.messages.length) {
     const placeholder = document.createElement("div");
     placeholder.className = "chat-placeholder";
-    placeholder.textContent = "Start a conversation with token-workshed NextCore.\nYou can tune settings in the Settings page.";
+    placeholder.textContent = "Start a conversation with Workshed-Agent.\nYou can tune settings in the Settings page.";
     chatFeed.appendChild(placeholder);
     return;
   }

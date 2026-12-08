@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Desktop app entrypoint for Token Workshed NextCore macOS bundle packaging.
+"""Desktop app entrypoint for Token Workshed 0.3.0 macOS bundle packaging.
 
-Launches the NextCore desktop UI with a default model when no model is provided.
+Launches the Token Workshed 0.3.0 desktop UI with a default model when no model is provided.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Qwen tool call parser for Token Workshed NextCore.
+Qwen tool call parser for Token Workshed 0.3.0.
 
 Handles Qwen's tool calling formats:
 - XML style: <tool_call>{"name": "func", "arguments": {...}}</tool_call>
