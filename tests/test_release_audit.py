@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
+import tomllib
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,6 +35,18 @@ def test_pkg_builder_defaults_to_verified_python_31210_bootstrap() -> None:
     assert 'PYTHON_BOOTSTRAP_VERSION="${3:-3.12.10}"' in source
     assert 'PYTHON_BOOTSTRAP_SHA256="8373e58da4ea146b3eb1c1f9834f19a319440b6b679b06050b1f9ee3237aa8e4"' in source
     assert 'validate_product_payload "$UPDATE_OUT_PKG"' in source
+
+
+def test_runtime_install_constrains_pillow_to_security_fixed_release() -> None:
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    script = (root / "scripts" / "build_pkg_installer.sh").read_text(encoding="utf-8")
+    dependencies = [str(item).lower() for item in project["project"]["dependencies"]]
+
+    assert any(item.startswith("pillow>=13.0.0") for item in dependencies)
+    assert 'PIP_CONSTRAINT_FILE="\\$RUNTIME_DIR/token-workshed-runtime-constraints.txt"' in script
+    assert "Pillow>=13.0.0" in script
+    assert script.count('PIP_CONSTRAINT="\\$PIP_CONSTRAINT_FILE"') == 2
 
 
 def test_pkg_builder_filters_and_cleans_generated_appledouble_sidecars() -> None:

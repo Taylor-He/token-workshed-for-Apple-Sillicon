@@ -279,6 +279,13 @@ echo "Using Python: \$PYTHON_BIN"
 
 mkdir -p "\$RUNTIME_DIR"
 
+# The runtime installer resolves SGLang dependencies from PyPI at install
+# time. Keep the known Pillow decoder vulnerabilities out of fresh installs.
+PIP_CONSTRAINT_FILE="\$RUNTIME_DIR/token-workshed-runtime-constraints.txt"
+cat >"\$PIP_CONSTRAINT_FILE" <<'PIP_CONSTRAINTS'
+Pillow>=13.0.0
+PIP_CONSTRAINTS
+
 # If an old/incompatible venv already exists (e.g. python3.9), recreate it.
 if [[ -x "\$VENV_DIR/bin/python3" ]]; then
   if ! "\$VENV_DIR/bin/python3" - <<'PY' >/dev/null 2>&1
@@ -309,7 +316,7 @@ if [[ "\$(/usr/bin/git -C "\$SGLANG_SOURCE" rev-parse HEAD)" != "\$SGLANG_COMMIT
 fi
 /bin/cp "\$SGLANG_SOURCE/python/pyproject_other.toml" "\$SGLANG_SOURCE/python/pyproject.toml"
 SGLANG_BUILD_RUST_EXTS="none" SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SGLANG="\$RUNTIME_VERSION" \\
-  "\$VENV_DIR/bin/python3" -m pip install --retries 6 --timeout 120 "\$SGLANG_SOURCE/python[srt_mps]"
+PIP_CONSTRAINT="\$PIP_CONSTRAINT_FILE" "\$VENV_DIR/bin/python3" -m pip install --retries 6 --timeout 120 "\$SGLANG_SOURCE/python[srt_mps]"
 "\$VENV_DIR/bin/python3" - <<'PY'
 from importlib.metadata import version
 
@@ -317,7 +324,7 @@ installed = version("sglang")
 if installed != "$RUNTIME_VERSION":
     raise SystemExit(f"Expected SGLang Runtime $RUNTIME_VERSION, found {installed}.")
 PY
-"\$VENV_DIR/bin/python3" -m pip install --retries 6 --timeout 120 "\$APP_SUPPORT_DIR/source[ide]"
+PIP_CONSTRAINT="\$PIP_CONSTRAINT_FILE" "\$VENV_DIR/bin/python3" -m pip install --retries 6 --timeout 120 "\$APP_SUPPORT_DIR/source[ide]"
 mkdir -p /usr/local/bin
 ln -sf "\$VENV_DIR/bin/token-workshed" /usr/local/bin/token-workshed-0.3.0
 cat >"\$APP_SUPPORT_DIR/runtime-info.txt" <<INFO
