@@ -17,6 +17,12 @@ Released December 8, 2026. [Release notes and downloads](https://github.com/Tayl
 - **MLX 4-bit quantization:** In the release test, IBM Granite 4.0 1B went from **3.27 GB to 0.93 GB (71.73% smaller)**. The smaller copy loaded and completed a short inference check; the original was preserved. This measures file size, not a general speed or accuracy gain.
 - **Crew Bot conversations:** Save private Bot profiles with their own roles and conversations. Ordinary questions stay in the Bot chat without starting a delegated task.
 
+## Project roadmap
+
+**0.3.1** is focused on responsiveness, streamlined interactions, and reliability. **0.3.2** is planned to expand Workshed Agent and Crew with persistent memory, coordinated specialists, scheduling, and resource-aware task management.
+
+[Explore the development roadmap →](ROADMAP.md)
+
 ## Download and get started
 
 | Download | Use it when |
