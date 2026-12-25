@@ -12,7 +12,7 @@ Token Workshed is evolving from a native local-model workbench into a unified en
 | --- | --- | --- |
 | **0.3.0** | Local inference, editable model workflows, and Crew conversations | [Released](https://github.com/Taylor-He/token-workshed-for-Apple-Sillicon/releases/tag/v0.3.0) |
 | **0.3.1** | Responsiveness, streamlined interactions, and reliability | In development and acceptance testing |
-| **0.3.2** | Agent intelligence, persistent memory, and coordinated Crew workflows | Planned; scope defined |
+| **0.3.2** | Agent intelligence, persistent memory, coordinated Crew workflows, and inference runtime modernization | Planned; scope defined |
 
 ## 0.3.1 — Refining the experience
 
@@ -23,6 +23,7 @@ The priority is to finish and validate the existing release before expanding the
 - Broader support for model-dependent multimodal inputs and outputs, with clear capability and error reporting.
 - Better model discovery, language and theme settings, and consistent software behavior across supported features.
 - Continue Linux development separately, with platform-specific compatibility and acceptance checks.
+- Keep the current SGLang 0.5.22 runtime pinned throughout 0.3.1 acceptance.
 
 ## 0.3.2 — An agent that keeps working with you
 
@@ -39,10 +40,16 @@ The priority is to finish and validate the existing release before expanding the
 
 ### Shared infrastructure: dependable by design
 - [ ] Keep SGLang as the inference engine and preserve the existing ADK orchestration approach.
+- [ ] Upgrade the inference runtime from SGLang 0.5.22 to a validated SGLang 1.x release, initially targeting [1.0.1](https://github.com/sgl-project/sglang/releases/tag/v1.0.1) or a later suitable release at implementation time.
 - [ ] Evaluate selected ideas from [Mercury Agent](https://github.com/cosmicstack-labs/mercury-agent), especially memory retrieval, task coordination, and resource budgeting; audit and adapt any reused code, retaining its required attribution and license notices.
 - [ ] Use a single permission and execution boundary with explicit authorization for consequential actions; no implicit cloud or alternate-provider fallback.
 - [ ] Validate model/API capability negotiation, tool-call and streaming behavior, cancellation, task recovery, and cross-Bot isolation.
 - [ ] Retain the platform-native UI and the model-specific Workflow Order editor. Generating or editing a workflow does not execute it.
+
+### Inference runtime upgrade: SGLang 1.x
+- [ ] Audit [1.x migration requirements](https://github.com/sgl-project/sglang/releases/tag/v1.0.0), including launch options, dependency versions, administrator authentication, and API/streaming behavior.
+- [ ] Evaluate updated model architectures, quantization paths, and platform-specific optimizations on Apple Silicon, NVIDIA and supported Linux CPU/GPU configurations. Advertise compatibility only after verification on the relevant backend.
+- [ ] Validate model discovery and readiness, tool calls, multimodal input/output, cancellation, error recovery, memory use, and installation/rollback using separate environments. Preserve user models and settings; do not change the 0.3.1 baseline.
 
 ## Beyond 0.3.2 — Exploration
 
