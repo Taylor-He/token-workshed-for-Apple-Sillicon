@@ -4,7 +4,7 @@
 
 Token Workshed is evolving from a native local-model workbench into a unified environment for model development, personal agents, and coordinated tasks. The focus remains on local-first operation, transparent execution, and a consistent layout across platform-native interfaces.
 
-> Updated December 25, 2026. This is a development roadmap, not a release announcement. Planned features are subject to implementation, compatibility testing, and release acceptance. No release date is committed.
+> Updated December 31, 2026. This is a development roadmap, not a release announcement. Planned features are subject to implementation, compatibility testing, and release acceptance. No release date is committed.
 
 ## Release direction
 
@@ -12,7 +12,7 @@ Token Workshed is evolving from a native local-model workbench into a unified en
 | --- | --- | --- |
 | **0.3.0** | Local inference, editable model workflows, and Crew conversations | [Released](https://github.com/Taylor-He/token-workshed-for-Apple-Sillicon/releases/tag/v0.3.0) |
 | **0.3.1** | Responsiveness, streamlined interactions, and reliability | In development and acceptance testing |
-| **0.3.2** | Agent intelligence, persistent memory, coordinated Crew workflows, and inference runtime modernization | Planned; scope defined |
+| **0.3.2** | Agent intelligence, coordinated Crew workflows, model research workbench, and inference runtime modernization | Planned; scope defined |
 
 ## 0.3.1 — Refining the experience
 
@@ -25,7 +25,7 @@ The priority is to finish and validate the existing release before expanding the
 - Continue Linux development separately, with platform-specific compatibility and acceptance checks.
 - Keep the current SGLang 0.5.22 runtime pinned throughout 0.3.1 acceptance.
 
-## 0.3.2 — An agent that keeps working with you
+## 0.3.2 — Agents and model research
 
 ### Workshed Agent: persistent, useful context
 - [ ] A local, inspectable memory system that recalls relevant preferences, projects, and decisions across conversations.
@@ -37,6 +37,13 @@ The priority is to finish and validate the existing release before expanding the
 - [ ] Explicit delegation to an Agent or configured specialist, with progress and results delivered to the originating conversation.
 - [ ] Persistent task queues, scheduling, cancellation, and interruption recovery for authorized server/background workloads. Ordinary Bot questions must not silently start background work.
 - [ ] Per-Bot budgets, concurrency limits, and clear task status.
+
+### Workshed: a unified model research workbench
+- [ ] Introduce three modes in the existing Workshed page, accessible through a segmented control: **Workflow** (the existing editable Workflow Order), **Develop** (describe a model or research goal in natural language and review the proposed development plan), and **Learning Lab** (supervised model improvement experiments).
+- [ ] In Develop, allow users to review and edit the proposed workflow before authorizing execution.
+- [ ] In Learning Lab, explore whether a model can identify its own failure patterns and propose useful improvement experiments, rather than merely repeat a fixed training recipe. Allow explicitly selected Chat records and user corrections as optional local research inputs, subject to review and privacy controls.
+- [ ] Provide resource controls for training budget, experiment duration, memory use, and review checkpoints; shared dataset management, version lineage, experiment history, and model comparisons.
+- [ ] Keep experimental candidates isolated from the active model and use a separate, validated training backend; SGLang remains the inference runtime. Require independent evaluation, explicit user approval before promotion, and rollback to the unchanged baseline. Do not promise automatic or general capability gains.
 
 ### Shared infrastructure: dependable by design
 - [ ] Keep SGLang as the inference engine and preserve the existing ADK orchestration approach.
