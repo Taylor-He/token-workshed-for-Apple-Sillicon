@@ -19,7 +19,7 @@ Released December 8, 2026. [Release notes and downloads](https://github.com/Tayl
 
 ## Project roadmap
 
-**0.3.1** is focused on responsiveness, streamlined interactions, and reliability. **0.3.2** is planned to expand Workshed Agent and Crew with persistent memory, coordinated specialists, scheduling, and resource-aware task management, alongside an upgrade to a validated SGLang 1.x runtime.
+**0.3.1** is focused on responsiveness, streamlined interactions, and reliability. **0.3.2** is planned to expand Workshed Agent and Crew with persistent memory, coordinated specialists, scheduling, and resource-aware task management, alongside an upgrade to a validated SGLang 1.x runtime. The Workshed page is also planned to become a unified model research workbench with Workflow, natural-language Develop, and supervised Learning Lab modes.
 
 [Explore the development roadmap →](ROADMAP.md)
 
